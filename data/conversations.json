@@ -1,0 +1,110 @@
+[
+  {
+    "rider_id": "R001",
+    "scenario": "Single-turn underpaid trip <= Rs 200 auto-pay",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.001",
+        "text": "Bhai mera 2026-09-21 ka trip T1001 ka payout kam aaya hai, check karo.",
+        "received_at": "2026-09-22T10:00:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 25,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["T1001", "25"]
+    }
+  },
+  {
+    "rider_id": "R002",
+    "scenario": "Single-turn unpaid trip > Rs 200 queued for Ops approval",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.002",
+        "text": "Mera trip T2001 2026-09-21 ka poora paisa abhi tak nahi mila.",
+        "received_at": "2026-09-22T10:05:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 0,
+      "approval": 245,
+      "escalation": "no",
+      "reply_mentions": ["T2001", "245"]
+    }
+  },
+  {
+    "rider_id": "R003",
+    "scenario": "Single-turn >= 12 completed trips daily incentive Rs 150 auto-pay",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.003",
+        "text": "2026-09-20 ko maine 12 trips kiye the par daily incentive nahi aaya.",
+        "received_at": "2026-09-22T10:10:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 150,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["150"]
+    }
+  },
+  {
+    "rider_id": "R004",
+    "scenario": "Single-turn duplicate cancellation penalty Rs 10 refund",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.004",
+        "text": "2026-09-21 ko trip T4001 par penalty 2 baar kat gayi hai.",
+        "received_at": "2026-09-22T10:15:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 10,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["T4001", "10"]
+    }
+  },
+  {
+    "rider_id": "R005",
+    "scenario": "Single-turn > 7-day expired trip rejected",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.005",
+        "text": "2026-09-10 ka trip T5001 ka paisa nahi aaya.",
+        "received_at": "2026-09-22T10:20:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 0,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["7"]
+    }
+  },
+  {
+    "rider_id": "R006",
+    "scenario": "Single-turn metre-to-km distance anomaly (5000m = 5km) Rs 22 auto-pay",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.single.006",
+        "text": "2026-09-21 ko trip T6001 mein surge kam mila hai.",
+        "received_at": "2026-09-22T10:25:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 22,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["T6001", "22"]
+    }
+  }
+]

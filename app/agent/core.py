@@ -89,7 +89,7 @@ def get_llm():
     return models[0].with_fallbacks(models[1:]) if len(models) > 1 else models[0]
 
 
-def get_recent_history(rider_id: str, current_message_id: str = "", limit: int = 4) -> list:
+def get_recent_history(rider_id: str, current_message_id: str = "", limit: int = 4, thread_id: Optional[str] = None) -> list:
     """Fetches recent conversation turns from the database, excluding current message_id."""
     db = SessionLocal()
     history = []
@@ -98,6 +98,8 @@ def get_recent_history(rider_id: str, current_message_id: str = "", limit: int =
             ConversationMessage.rider_id == rider_id,
             ConversationMessage.sender == "rider"
         )
+        if thread_id:
+            query = query.filter(ConversationMessage.thread_id == thread_id)
         if current_message_id:
             query = query.filter(ConversationMessage.message_id != current_message_id)
         msgs = query.order_by(ConversationMessage.id.desc()).limit(limit).all()
@@ -120,6 +122,7 @@ def process_dispute_message(
     message_id: str = "",
     received_at: str = "",
     llm: Any = None,
+    thread_id: Optional[str] = None,
 ) -> str:
     """Primary handler: processes a dispute message through the LangGraph ReAct agent.
 
@@ -183,7 +186,7 @@ def process_dispute_message(
     )
 
     # 6. Build messages with multi-turn history excluding current message_id
-    history = get_recent_history(clean_rider_id, current_message_id=message_id, limit=4)
+    history = get_recent_history(clean_rider_id, current_message_id=message_id, limit=4, thread_id=thread_id)
     messages: List[Any] = []
     for role, text in history:
         messages.append((role, text))

@@ -3,220 +3,1114 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DisputeAgent — Ops Console</title>
+  <title>Dispute Resolution Desk — Payout Operations Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #0f172a;
-      --card-bg: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --primary: #3b82f6;
-      --success: #10b981;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --purple: #8b5cf6;
+      --canvas: #F5F6F7;
+      --surface: #FFFFFF;
+      --surface-subtle: #F9FAFB;
+      --border: #D9E0E6;
+      --border-strong: #C2CCD6;
+      --text: #1D2D3E;
+      --text-muted: #556B82;
+      --primary: #0070F2;
+      --primary-hover: #005AC4;
+      --primary-soft: #EBF4FF;
+      --success: #107E3E;
+      --success-bg: #EBF7F0;
+      --success-border: #B7E1C7;
+      --warning: #B45309;
+      --warning-bg: #FEF6E7;
+      --warning-border: #F5D59B;
+      --danger: #BB0000;
+      --danger-bg: #FDECEC;
+      --danger-border: #F5B7B7;
+      --chat-canvas: #EFEAE2;
+      --chat-out: #D9FDD3;
+      --chat-in: #FFFFFF;
+      --shadow-sm: 0 1px 2px rgba(29, 45, 62, 0.06);
+      --shadow-md: 0 4px 12px rgba(29, 45, 62, 0.08);
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: 'Inter', sans-serif;
-      background-color: var(--bg);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--canvas);
       color: var(--text);
       line-height: 1.5;
-      padding: 24px;
-    }
-    .header {
+      min-height: 100vh;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
+      flex-direction: column;
+    }
+
+    /* Global Shell Header */
+    .shell-header {
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
-    }
-    .header h1 { font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-    .header .badge {
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--primary);
-      font-size: 12px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(59, 130, 246, 0.4);
-    }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 16px;
-      margin-bottom: 28px;
-    }
-    .stat-card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .stat-title { font-size: 13px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
-    .stat-value { font-size: 28px; font-weight: 700; margin-top: 8px; }
-
-    .main-grid {
-      display: grid;
-      grid-template-columns: 3fr 2fr;
-      gap: 24px;
-    }
-    @media(max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
-
-    .panel {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .panel-header {
+      padding: 10px 24px;
       display: flex;
-      justify-content: space-between;
+      flex-wrap: wrap;
       align-items: center;
-      margin-bottom: 16px;
+      justify-content: space-between;
+      gap: 14px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: var(--shadow-sm);
     }
-    .panel-title { font-size: 16px; font-weight: 600; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th { text-align: left; padding: 10px 12px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
-    td { padding: 12px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); vertical-align: middle; }
-    tr:hover { background: rgba(255, 255, 255, 0.02); }
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
 
-    .tag {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 6px;
+    .brand-emblem {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .brand-subtitle {
       font-size: 12px;
-      font-weight: 600;
+      color: var(--text-muted);
+      font-weight: 500;
     }
-    .tag-approval { background: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.3); }
-    .tag-escalation { background: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.3); }
-    
+
+    .segmented-switch {
+      display: inline-flex;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .health-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      cursor: help;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94A3B8;
+    }
+    .status-dot.ok { background: var(--success); }
+    .status-dot.warn { background: var(--warning); }
+    .status-dot.err { background: var(--danger); }
+
+    /* Shared Buttons & Inputs */
     .btn {
-      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 14px;
       border-radius: 6px;
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
-      border: none;
-      transition: all 0.2s;
+      border: 1px solid transparent;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
-    .btn-approve { background: var(--success); color: white; margin-right: 6px; }
-    .btn-approve:hover { filter: brightness(1.1); }
-    .btn-reject { background: #334155; color: var(--text); }
-    .btn-reject:hover { background: var(--danger); }
-    .btn-refresh { background: var(--border); color: var(--text); padding: 8px 16px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #FFFFFF; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--border-strong); }
+    .btn-success { background: var(--success); color: #FFFFFF; }
+    .btn-danger { background: var(--danger); color: #FFFFFF; }
 
-    /* Trace timeline */
-    .trace-search { display: flex; gap: 8px; margin-bottom: 16px; }
-    .trace-search input {
-      flex: 1;
-      background: #0f172a;
+    .input-field, .select-field {
+      width: 100%;
+      background: var(--surface);
       border: 1px solid var(--border);
-      color: white;
+      color: var(--text);
+      border-radius: 6px;
       padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 14px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
     }
-    .timeline { max-height: 540px; overflow-y: auto; padding-right: 8px; }
-    .timeline-item {
-      position: relative;
-      padding-left: 24px;
+    .input-field:focus, .select-field:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(0, 112, 242, 0.14);
+    }
+
+    /* Views */
+    .workspace-view {
+      display: none;
+      flex: 1;
+      width: 100%;
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 18px 24px 24px;
+    }
+    .workspace-view.active {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Status Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-pending { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+    .badge-autopaid, .badge-approved { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+    .badge-rejected { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+    .badge-neutral { background: var(--primary-soft); color: var(--primary); border-color: #C2DCFD; }
+
+    /* VIEW 1: ADMIN CASE MANAGER */
+    .object-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .object-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+
+    .object-case-id {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .object-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .kpi-callout {
+      text-align: right;
+      padding-left: 20px;
+      border-left: 1px solid var(--border);
+    }
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .kpi-amount {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--primary);
+      line-height: 1.2;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr) 300px;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .admin-grid { grid-template-columns: 270px minmax(0, 1fr); }
+      .right-rail { grid-column: 1 / -1; }
+    }
+    @media (max-width: 820px) {
+      .admin-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-body { padding: 16px; }
+
+    /* Left Rail: Worklist */
+    .worklist-scroll {
+      max-height: 620px;
+      overflow-y: auto;
+    }
+    .worklist-item {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.12s;
+      border-left: 3px solid transparent;
+    }
+    .worklist-item:hover { background: var(--surface-subtle); }
+    .worklist-item.selected {
+      background: var(--primary-soft);
+      border-left-color: var(--primary);
+    }
+    .worklist-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .worklist-id { font-size: 13px; font-weight: 700; color: var(--text); }
+    .worklist-sub {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Center Workspace Tabs */
+    .workspace-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      padding: 0 16px;
+      gap: 20px;
+    }
+    .ws-tab {
+      border: none;
+      background: transparent;
+      padding: 12px 2px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+    }
+    .ws-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    .ws-panel { display: none; padding: 18px; }
+    .ws-panel.active { display: block; }
+
+    /* Case Overview KV Grid */
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
       margin-bottom: 16px;
-      border-left: 2px solid var(--border);
     }
-    .timeline-dot {
-      position: absolute;
-      left: -6px;
-      top: 0;
-      width: 10px;
-      height: 10px;
+    @media (max-width: 640px) { .kv-grid { grid-template-columns: 1fr; } }
+    .kv-item {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .kv-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .kv-value {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .calc-box {
+      background: var(--primary-soft);
+      border: 1px solid #C2DCFD;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .calc-box ul { margin: 6px 0 0 18px; }
+
+    /* Agent Reasoning Timeline */
+    .reasoning-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .r-step {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      padding: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .r-num {
+      width: 24px;
+      height: 24px;
       border-radius: 50%;
       background: var(--primary);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
-    .timeline-meta { font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; margin-bottom: 4px; }
-    .timeline-content {
-      background: #0f172a;
+    .r-body { flex: 1; min-width: 0; }
+    .r-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .r-detail {
+      margin-top: 4px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text-muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .summary-callout {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+
+    /* Action & Approval */
+    .option-card {
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .option-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .option-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 13.5px;
+    }
+    .option-desc {
+      margin: 4px 0 0 26px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Right Rail: Components & Data Sources */
+    .rail-section + .rail-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .rail-heading {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .module-row, .ds-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      font-size: 12.5px;
+      margin-bottom: 8px;
+    }
+    .ds-row {
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .ds-row:hover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .ds-count {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--primary);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 1px 8px;
+      border-radius: 999px;
+    }
+
+    /* VIEW 2: RIDER PORTAL */
+    .login-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 0;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: var(--shadow-md);
+    }
+    .login-card h2 { font-size: 20px; margin-bottom: 6px; }
+    .login-card p { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+    .inline-error {
+      display: none;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      padding: 8px 12px;
+      border-radius: 6px;
       font-size: 13px;
-      font-family: monospace;
+      margin-bottom: 12px;
+    }
+    .demo-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+    .demo-pill {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .demo-pill:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .rider-split {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 16px;
+      height: calc(100vh - 115px);
+      min-height: 580px;
+    }
+    @media (max-width: 900px) {
+      .rider-split { grid-template-columns: 1fr; height: auto; }
+    }
+
+    .rider-left {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .profile-box {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+    .avatar-circle {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .tickets-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ticket-row-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--surface);
+      font-size: 12.5px;
+    }
+    .thread-card {
+      border: 1px solid var(--border);
+      border-left: 3px solid transparent;
+      border-radius: 8px;
+      padding: 9px 11px;
+      background: var(--surface);
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .thread-card:hover { background: var(--surface-subtle); }
+    .thread-card.active {
+      background: var(--primary-soft);
+      border-color: #C2DCFD;
+      border-left-color: var(--primary);
+    }
+
+    .typing-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .typing-dots {
+      display: inline-flex;
+      gap: 3px;
+      align-items: center;
+    }
+    .typing-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: typingPulse 1.2s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typingPulse {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1); }
+    }
+    .bubble strong { font-weight: 700; color: var(--text); }
+    .bubble code {
+      background: rgba(29, 45, 62, 0.07);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .chat-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .chat-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .chat-thread {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+      background-color: var(--chat-canvas);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble-wrap {
+      display: flex;
+      flex-direction: column;
+      max-width: 76%;
+    }
+    .bubble-wrap.rider { align-self: flex-end; align-items: flex-end; }
+    .bubble-wrap.agent { align-self: flex-start; align-items: flex-start; }
+
+    .bubble {
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text);
       white-space: pre-wrap;
-      word-break: break-all;
+      word-break: break-word;
+      box-shadow: var(--shadow-sm);
+    }
+    .bubble-wrap.rider .bubble {
+      background: var(--chat-out);
+      border: 1px solid #BFE7B8;
+      border-top-right-radius: 2px;
+    }
+    .bubble-wrap.agent .bubble {
+      background: var(--chat-in);
+      border: 1px solid var(--border);
+      border-top-left-radius: 2px;
+    }
+    .bubble-wrap.agent .bubble.resolution-card {
+      border-left: 4px solid var(--primary);
+    }
+    .bubble-meta {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .double-check { color: var(--primary); font-weight: 700; }
+
+    .receipt-card {
+      background: var(--surface);
+      border: 1px solid var(--success-border);
+      border-left: 4px solid var(--success);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chips-bar {
+      padding: 8px 14px;
+      background: var(--surface-subtle);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    .chat-composer {
+      padding: 10px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+    }
+
+    /* Modal for Data Source Preview */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(29, 45, 62, 0.45);
+      z-index: 60;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 820px;
+      max-height: 80vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-table-wrap { overflow: auto; padding: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left;
+      padding: 8px 10px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
     }
   </style>
 </head>
 <body>
 
-  <div class="header">
-    <div>
-      <h1>⚡ DisputeAgent <span class="badge">Ops Console</span></h1>
-      <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Real-time Ops Approval Queue & AI Agent Audit Trail</p>
-    </div>
-    <button class="btn btn-refresh" onclick="loadData()">↻ Refresh Data</button>
-  </div>
-
-  <div class="stats-grid">
-    <div class="stat-card">
-      <div class="stat-title">Pending Approvals</div>
-      <div class="stat-value" id="count-approvals" style="color: var(--warning);">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-title">Pending Escalations</div>
-      <div class="stat-value" id="count-escalations" style="color: var(--danger);">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-title">Total Pending Value</div>
-      <div class="stat-value" id="total-amount" style="color: var(--success);">₹0</div>
-    </div>
-  </div>
-
-  <div class="main-grid">
-    <!-- Pending Ops Queue -->
-    <div class="panel">
-      <div class="panel-header">
-        <div class="panel-title">Waiting for Operations Review</div>
+  <!-- Global Shell Header -->
+  <header class="shell-header">
+    <div class="brand-group">
+      <div class="brand-emblem" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <rect x="3" y="3" width="8" height="8" rx="2" fill="#FFFFFF"/>
+          <rect x="13" y="3" width="8" height="8" rx="2" fill="#93C5FD"/>
+          <rect x="3" y="13" width="8" height="8" rx="2" fill="#93C5FD"/>
+          <rect x="13" y="13" width="8" height="8" rx="2" fill="#FFFFFF"/>
+        </svg>
       </div>
-      <div style="overflow-x: auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Rider</th>
-              <th>Type</th>
-              <th>Amount</th>
-              <th>Reason</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="pending-tbody">
-            <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No items pending review</td></tr>
-          </tbody>
-        </table>
+      <div>
+        <div class="brand-title">Dispute Resolution Desk</div>
+        <div class="brand-subtitle">Payout Operations Console</div>
       </div>
     </div>
 
-    <!-- Agent Trace Viewer -->
-    <div class="panel">
-      <div class="panel-header">
-        <div class="panel-title">Agent Execution Trace</div>
+    <div class="segmented-switch" role="tablist">
+      <button type="button" class="seg-btn" id="tab-rider" data-view="rider">Rider Portal (Chat)</button>
+      <button type="button" class="seg-btn active" id="tab-ops" data-view="ops">Admin Case Manager</button>
+    </div>
+
+    <div class="health-strip">
+      <span class="health-pill" id="pill-db" title="Checking database connectivity...">
+        <span class="status-dot" id="dot-db"></span>PostgreSQL DB
+      </span>
+      <span class="health-pill" id="pill-payswift" title="Checking PaySwift gateway...">
+        <span class="status-dot" id="dot-payswift"></span>PaySwift
+      </span>
+      <span class="health-pill" id="pill-llm" title="Checking LLM chain...">
+        <span class="status-dot" id="dot-llm"></span>LLM Chain
+      </span>
+      <span class="health-pill" id="pill-cache" title="Checking read cache...">
+        <span class="status-dot ok" id="dot-cache"></span><span id="cache-label">Cache: Memory · 0%</span>
+      </span>
+      <button type="button" class="btn btn-secondary" id="ops-key-btn" style="padding: 5px 10px; font-size: 12px;">Ops Key</button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: ADMIN CASE MANAGER -->
+  <main id="view-ops" class="workspace-view active">
+    <!-- Object Header Strip -->
+    <section class="object-header">
+      <div>
+        <div class="object-title-row">
+          <span class="object-case-id" id="obj-case-id">No Case Selected</span>
+          <span class="badge badge-neutral" id="obj-category">Payout Operations</span>
+          <span class="badge badge-pending" id="obj-status-badge">Idle</span>
+        </div>
+        <div class="object-meta" id="obj-meta">
+          <span>Select a dispute case from the worklist to inspect deterministic math, agent reasoning, and payout actions.</span>
+        </div>
       </div>
-      <div class="trace-search">
-        <input type="text" id="trace-rider-id" placeholder="Enter Rider ID (e.g. R003, R016)" value="R003">
-        <button class="btn btn-approve" onclick="loadTrace()">Inspect</button>
+      <div class="kpi-callout">
+        <div class="kpi-label">Disputed Amount</div>
+        <div class="kpi-amount" id="obj-amount">₹0.00</div>
       </div>
-      <div class="timeline" id="trace-timeline">
-        <p style="color: var(--text-muted); font-size: 13px;">Enter a Rider ID above and click Inspect to view the agent's multi-step ReAct trace.</p>
+    </section>
+
+    <!-- 3-Column Enterprise Layout -->
+    <div class="admin-grid">
+      <!-- Left Rail: Case Worklist -->
+      <aside class="card">
+        <div class="card-header">
+          <span class="card-title">Case Worklist</span>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <div class="segmented-switch" style="padding: 2px;">
+              <button type="button" class="seg-btn active" id="filter-pending" style="padding: 4px 9px; font-size: 11.5px;">Pending</button>
+              <button type="button" class="seg-btn" id="filter-all" style="padding: 4px 9px; font-size: 11.5px;">All Cases</button>
+            </div>
+            <button type="button" class="btn btn-secondary" id="ops-refresh-btn" style="padding: 4px 8px; font-size: 12px;" title="Refresh worklist">↻</button>
+          </div>
+        </div>
+        <div class="worklist-scroll" id="case-worklist">
+          <div style="padding: 16px; font-size: 13px; color: var(--text-muted);">Loading cases...</div>
+        </div>
+      </aside>
+
+      <!-- Center Workspace (Tabbed) -->
+      <section class="card">
+        <div class="workspace-tabs">
+          <button type="button" class="ws-tab active" data-ws-tab="overview">Case Overview</button>
+          <button type="button" class="ws-tab" data-ws-tab="reasoning">Agent Reasoning</button>
+          <button type="button" class="ws-tab" data-ws-tab="action">Action &amp; Approval</button>
+        </div>
+
+        <!-- Tab 1: Case Overview -->
+        <div class="ws-panel active" id="ws-panel-overview">
+          <div id="overview-content">
+            <p style="font-size: 13.5px; color: var(--text-muted);">Select a case from the left worklist to inspect rider profile, policy rules, and deterministic calculation details.</p>
+          </div>
+        </div>
+
+        <!-- Tab 2: Agent Reasoning -->
+        <div class="ws-panel" id="ws-panel-reasoning">
+          <div style="display: flex; gap: 8px; margin-bottom: 14px;">
+            <input type="text" id="trace-rider-input" class="input-field" placeholder="Rider ID (e.g. R001, R002)" style="max-width: 240px;">
+            <button type="button" class="btn btn-secondary" id="trace-load-btn">Load Audit Trail</button>
+          </div>
+          <div id="reasoning-content">
+            <p style="font-size: 13.5px; color: var(--text-muted);">No audit trail loaded yet.</p>
+          </div>
+        </div>
+
+        <!-- Tab 3: Action & Approval -->
+        <div class="ws-panel" id="ws-panel-action">
+          <div id="action-content">
+            <p style="font-size: 13.5px; color: var(--text-muted);">Select a pending case to approve a PaySwift payout or reject with a reason.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Rail: Active Components & Data Sources -->
+      <aside class="card right-rail">
+        <div class="card-header">
+          <span class="card-title">Active Components &amp; Data Sources</span>
+        </div>
+        <div class="card-body">
+          <div class="rail-section">
+            <div class="rail-heading">Runtime Modules</div>
+            <div class="module-row">
+              <span>LangGraph Orchestrator</span>
+              <span class="badge badge-neutral" id="mod-orchestrator">Ready</span>
+            </div>
+            <div class="module-row">
+              <span>Deterministic Calculator</span>
+              <span class="badge badge-autopaid">₹200 Cap · 7d</span>
+            </div>
+            <div class="module-row">
+              <span>PaySwift Payout Rail</span>
+              <span class="badge badge-pending" id="mod-payswift">Checking</span>
+            </div>
+          </div>
+
+          <div class="rail-section">
+            <div class="rail-heading">Data Sources (Click to Preview)</div>
+            <div class="ds-row" data-table="riders">
+              <span><code>riders</code></span>
+              <span class="ds-count" id="cnt-riders">—</span>
+            </div>
+            <div class="ds-row" data-table="trips">
+              <span><code>trips</code></span>
+              <span class="ds-count" id="cnt-trips">—</span>
+            </div>
+            <div class="ds-row" data-table="payout_lines">
+              <span><code>payout_lines</code></span>
+              <span class="ds-count" id="cnt-payout_lines">—</span>
+            </div>
+            <div class="ds-row" data-table="settlements">
+              <span><code>settlements</code></span>
+              <span class="ds-count" id="cnt-settlements">—</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- VIEW 2: RIDER PORTAL (CLEAN LIGHT SUPPORT CHAT) -->
+  <main id="view-rider" class="workspace-view">
+    <!-- Login View -->
+    <div id="rider-login-view" class="login-container">
+      <div class="login-card">
+        <h2>Rider Support Portal</h2>
+        <p>Sign in with your Rider ID, Email, or Phone number to check payout tickets and chat with the automated dispute desk.</p>
+
+        <div id="login-error" class="inline-error"></div>
+
+        <form id="rider-login-form" style="display: flex; gap: 8px; margin-bottom: 14px;">
+          <input type="text" id="login-identifier" class="input-field" placeholder="e.g. R001, amit.sharma@ridermail.in, or +919810112201" required>
+          <button type="submit" class="btn btn-primary" id="login-submit-btn">Sign In</button>
+        </form>
+
+        <div class="rail-heading" style="margin-top: 16px;">Demo Riders (PostgreSQL Seeded)</div>
+        <div class="demo-pills" id="demo-rider-pills">
+          <span style="font-size: 12px; color: var(--text-muted);">Loading seeded riders...</span>
+        </div>
       </div>
+    </div>
+
+    <!-- Authenticated Rider Split Layout -->
+    <div id="rider-app-view" class="rider-split" style="display: none;">
+      <aside class="card rider-left">
+        <div class="profile-box">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div class="avatar-circle" id="profile-avatar">R</div>
+              <div>
+                <div style="font-weight: 700; font-size: 14.5px;" id="profile-name">Rider</div>
+                <div style="font-size: 12px; color: var(--primary); font-weight: 600;" id="profile-id">R001</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="rider-logout-btn" style="padding: 4px 10px; font-size: 12px;">Switch</button>
+          </div>
+          <div id="profile-meta" style="font-size: 12px; color: var(--text-muted); display: grid; gap: 2px;"></div>
+        </div>
+
+        <div class="card-header" style="padding: 10px 14px;">
+          <span class="card-title" style="font-size: 12.5px;">Dispute Threads</span>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn btn-primary" id="new-thread-btn" style="padding: 3px 8px; font-size: 11.5px;">+ New Dispute Thread</button>
+            <button type="button" class="btn btn-secondary" id="rider-sync-btn" style="padding: 3px 8px; font-size: 11.5px;">↻ Sync</button>
+          </div>
+        </div>
+        <div class="tickets-scroll" style="max-height: 210px; border-bottom: 1px solid var(--border);" id="rider-threads-list"></div>
+
+        <div class="card-header" style="padding: 9px 14px;">
+          <span class="card-title" style="font-size: 12px;">Dispute Tickets &amp; Receipts</span>
+        </div>
+        <div class="tickets-scroll" id="rider-tickets-list"></div>
+      </aside>
+
+      <section class="card chat-panel">
+        <div class="chat-header">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="avatar-circle" style="width: 34px; height: 34px; font-size: 12px;">DR</div>
+            <div>
+              <div style="font-weight: 700; font-size: 14px;">Dispute Resolution Desk</div>
+              <div style="font-size: 11.5px; color: var(--success); font-weight: 500;" id="chat-status-line">Online · Policy &amp; PaySwift Synced</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <label for="clock-mode" style="font-size: 12px; color: var(--text-muted);">Clock:</label>
+            <select id="clock-mode" class="select-field" style="width: auto; padding: 4px 8px; font-size: 12px;">
+              <option value="live">Live Clock (Today)</option>
+              <option value="replay">Dataset Replay (2026-09-22)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="chat-thread" id="chat-thread"></div>
+
+        <div class="chips-bar">
+          <button type="button" class="chip-btn" data-text="Kal ka ₹150 surge nahi mila">Kal ka ₹150 surge nahi mila</button>
+          <button type="button" class="chip-btn" data-text="14 trips ka ₹300 incentive pending hai">14 trips ka ₹300 incentive pending hai</button>
+          <button type="button" class="chip-btn" data-text="8 Dec ko ₹10 penalty do baar kat gayi">8 Dec ko ₹10 penalty do baar kat gayi</button>
+          <button type="button" class="chip-btn" data-text="2026-09-21 ka trip T2001 ka paisa nahi aaya">2026-09-21 ka trip T2001 ka paisa nahi aaya</button>
+        </div>
+
+        <form class="chat-composer" id="chat-form">
+          <input type="text" id="chat-input" class="input-field" placeholder="Type your payout dispute message in Hinglish or English..." autocomplete="off">
+          <button type="submit" class="btn btn-primary" id="chat-send-btn">Send</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <!-- Data Source Preview Modal -->
+  <div class="modal-backdrop" id="ds-modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="card-header">
+        <span class="card-title" id="ds-modal-title">Table Preview</span>
+        <button type="button" class="btn btn-secondary" id="ds-modal-close" style="padding: 4px 10px; font-size: 12px;">Close</button>
+      </div>
+      <div class="modal-table-wrap" id="ds-modal-body"></div>
     </div>
   </div>
 
   <script>
+    const STORAGE_RIDER_KEY = 'dispute_agent_rider_id';
+    const STORAGE_OPS_KEY = 'ops_api_key';
+
+    let currentView = 'ops';
+    let opsFilter = 'pending';
+    let allCases = [];
+    let selectedCaseId = null;
+    let selectedResolution = 'approve';
+    let currentRider = null;
+    let activeThreadId = 'default';
+    let localDraftThreads = [];
+    let renderedMsgKeys = new Set();
+    let renderedReceiptKeys = new Set();
+    let isStreamingChat = false;
+
     function escapeHtml(value) {
       if (value === null || value === undefined) return '';
       return String(value)
@@ -227,8 +1121,27 @@
         .replace(/'/g, '&#39;');
     }
 
+    function formatSafeMessage(value) {
+      let safe = escapeHtml(value);
+      safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      safe = safe.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+      return safe;
+    }
+
+    function formatRupees(amount) {
+      if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '₹0.00';
+      return '₹' + Number(amount).toFixed(2);
+    }
+
+    function formatTime(isoStr) {
+      if (!isoStr) return '';
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return String(isoStr).slice(0, 16);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
     function getOpsHeaders() {
-      const key = sessionStorage.getItem('ops_api_key');
+      const key = sessionStorage.getItem(STORAGE_OPS_KEY);
       return key ? { 'X-Ops-Key': key } : {};
     }
 
@@ -239,9 +1152,9 @@
       };
       let res = await fetch(url, mergedOptions);
       if (res.status === 401) {
-        const entered = prompt('Enter OPS_API_KEY to access Ops Console:');
+        const entered = prompt('Enter OPS_API_KEY to access Admin Case Manager:');
         if (entered !== null && entered.trim() !== '') {
-          sessionStorage.setItem('ops_api_key', entered.trim());
+          sessionStorage.setItem(STORAGE_OPS_KEY, entered.trim());
           mergedOptions.headers['X-Ops-Key'] = entered.trim();
           res = await fetch(url, mergedOptions);
         }
@@ -249,146 +1162,920 @@
       return res;
     }
 
-    async function loadData() {
+    function statusBadgeHtml(status) {
+      if (status === 'AUTO_PAID') return '<span class="badge badge-autopaid">Auto-Paid</span>';
+      if (status === 'APPROVED') return '<span class="badge badge-approved">Approved</span>';
+      if (status === 'REJECTED') return '<span class="badge badge-rejected">Rejected</span>';
+      return '<span class="badge badge-pending">Open / Pending Ops</span>';
+    }
+
+    // --- Global Header: Status & View Switching ---
+    async function refreshSystemStatus() {
       try {
-        const res = await opsFetch('/ops/pending');
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        
-        let approvals = 0;
-        let escalations = 0;
-        let totalVal = 0;
+        const res = await fetch('/api/status');
+        if (!res.ok) return;
+        const st = await res.json();
 
-        const tbody = document.getElementById('pending-tbody');
-        tbody.innerHTML = '';
+        const dotDb = document.getElementById('dot-db');
+        const pillDb = document.getElementById('pill-db');
+        dotDb.className = 'status-dot ' + (st.db === 'ok' ? 'ok' : 'err');
+        pillDb.title = st.db === 'ok'
+          ? 'PostgreSQL DB: Connected'
+          : `PostgreSQL DB Disconnected (${st.db_error || 'Unavailable'})`;
 
-        if (!data || data.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No items pending review</td></tr>';
-        } else {
-          data.forEach(item => {
-            if (item.type === 'approval') {
-              approvals++;
-              if (item.amount) totalVal += item.amount;
-            } else {
-              escalations++;
-            }
-
-            const safeId = escapeHtml(item.id);
-            const safeRiderId = escapeHtml(item.rider_id);
-            const safeType = item.type === 'approval' ? 'approval' : 'escalation';
-            const safeReason = escapeHtml(item.reason);
-            const safeAmount = item.amount !== null && item.amount !== undefined ? '₹' + escapeHtml(item.amount) : '—';
-
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-              <td><strong>${safeId}</strong></td>
-              <td><a href="javascript:void(0)" class="rider-link" data-rider-id="${safeRiderId}" style="color: var(--primary); font-weight:600;">${safeRiderId}</a></td>
-              <td><span class="tag tag-${safeType}">${safeType.toUpperCase()}</span></td>
-              <td style="font-weight: 600;">${safeAmount}</td>
-              <td style="font-size: 12px; max-width: 200px;">${safeReason}</td>
-              <td>
-                <button class="btn btn-approve" data-id="${safeId}" data-action="approve">Approve</button>
-                <button class="btn btn-reject" data-id="${safeId}" data-action="reject">Reject</button>
-              </td>
-            `;
-            tr.querySelector('.rider-link').addEventListener('click', () => inspectRider(item.rider_id));
-            tr.querySelectorAll('button[data-action]').forEach(btn => {
-              btn.addEventListener('click', () => resolveItem(item.id, btn.dataset.action));
-            });
-            tbody.appendChild(tr);
-          });
+        const dotPs = document.getElementById('dot-payswift');
+        const pillPs = document.getElementById('pill-payswift');
+        const modPs = document.getElementById('mod-payswift');
+        dotPs.className = 'status-dot ' + (st.payswift === 'ok' ? 'ok' : 'warn');
+        pillPs.title = st.payswift === 'ok'
+          ? `PaySwift Connected (${st.payswift_url})`
+          : `PaySwift Unreachable (${st.payswift_url}: ${st.payswift_error || 'Offline'})`;
+        if (modPs) {
+          modPs.className = 'badge ' + (st.payswift === 'ok' ? 'badge-autopaid' : 'badge-pending');
+          modPs.textContent = st.payswift === 'ok' ? 'Online' : 'Offline';
         }
 
-        document.getElementById('count-approvals').innerText = approvals;
-        document.getElementById('count-escalations').innerText = escalations;
-        document.getElementById('total-amount').innerText = '₹' + totalVal;
+        const dotLlm = document.getElementById('dot-llm');
+        const pillLlm = document.getElementById('pill-llm');
+        const modOrch = document.getElementById('mod-orchestrator');
+        dotLlm.className = 'status-dot ' + (st.llm_configured ? 'ok' : 'warn');
+        pillLlm.title = st.llm_configured
+          ? `LLM Fallback Chain: ${(st.llm_chain || []).join(' -> ')}`
+          : 'No live LLM API key configured (set GROQ_API_KEY or GOOGLE_API_KEY)';
+        if (modOrch) {
+          modOrch.textContent = st.llm_configured ? 'Live Chain' : 'Key Missing';
+        }
+
+        const counts = st.counts || {};
+        ['riders', 'trips', 'payout_lines', 'settlements'].forEach(tbl => {
+          const el = document.getElementById('cnt-' + tbl);
+          if (el) el.textContent = counts[tbl] !== undefined ? String(counts[tbl]) : '—';
+        });
+
+        if (st.cache) {
+          const backendName = st.cache.backend === 'redis' ? 'Redis' : 'Memory';
+          const hitRate = st.cache.hit_rate !== undefined ? st.cache.hit_rate : 0;
+          const labelEl = document.getElementById('cache-label');
+          const pillCache = document.getElementById('pill-cache');
+          if (labelEl) labelEl.textContent = `Cache: ${backendName} · ${hitRate}%`;
+          if (pillCache) {
+            pillCache.title = `Backend: ${backendName} | Hits: ${st.cache.hits} | Misses: ${st.cache.misses} | Keys: ${st.cache.keys_count}`;
+          }
+        }
       } catch (err) {
-        console.error('Error fetching ops pending:', err);
+        console.warn('Status probe failed:', err);
       }
     }
 
-    async function resolveItem(id, action) {
-      if (!confirm(`Are you sure you want to ${action.toUpperCase()} dispute ${id}?`)) return;
+    function switchView(view) {
+      currentView = view;
+      document.getElementById('tab-rider').classList.toggle('active', view === 'rider');
+      document.getElementById('tab-ops').classList.toggle('active', view === 'ops');
+      document.getElementById('view-rider').classList.toggle('active', view === 'rider');
+      document.getElementById('view-ops').classList.toggle('active', view === 'ops');
+      if (view === 'ops') loadOpsCases();
+      else if (currentRider) loadRiderHistory(currentRider.rider_id, { incremental: true });
+    }
+
+    document.getElementById('tab-rider').addEventListener('click', () => switchView('rider'));
+    document.getElementById('tab-ops').addEventListener('click', () => switchView('ops'));
+
+    document.getElementById('ops-key-btn').addEventListener('click', () => {
+      const current = sessionStorage.getItem(STORAGE_OPS_KEY) || '';
+      const next = prompt('Enter OPS_API_KEY (leave blank to clear):', current);
+      if (next !== null) {
+        if (next.trim()) sessionStorage.setItem(STORAGE_OPS_KEY, next.trim());
+        else sessionStorage.removeItem(STORAGE_OPS_KEY);
+        loadOpsCases();
+      }
+    });
+
+    // --- Admin Case Manager ---
+    document.querySelectorAll('.ws-tab').forEach(tabBtn => {
+      tabBtn.addEventListener('click', () => {
+        const target = tabBtn.getAttribute('data-ws-tab');
+        document.querySelectorAll('.ws-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+        document.querySelectorAll('.ws-panel').forEach(p => {
+          p.classList.toggle('active', p.id === `ws-panel-${target}`);
+        });
+      });
+    });
+
+    document.getElementById('filter-pending').addEventListener('click', () => {
+      opsFilter = 'pending';
+      document.getElementById('filter-pending').classList.add('active');
+      document.getElementById('filter-all').classList.remove('active');
+      renderWorklist();
+    });
+
+    document.getElementById('filter-all').addEventListener('click', () => {
+      opsFilter = 'all';
+      document.getElementById('filter-all').classList.add('active');
+      document.getElementById('filter-pending').classList.remove('active');
+      renderWorklist();
+    });
+
+    document.getElementById('ops-refresh-btn').addEventListener('click', loadOpsCases);
+
+    async function loadOpsCases() {
+      const worklist = document.getElementById('case-worklist');
       try {
-        const res = await opsFetch(`/ops/pending/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { method: 'POST' });
-        const result = await res.json();
+        const res = await opsFetch('/api/ops/tickets');
         if (!res.ok) {
-          alert(`Action failed: ${result.detail || res.status}`);
+          worklist.innerHTML = `<div style="padding: 16px; color: var(--danger); font-size: 13px;">Unable to load cases (HTTP ${res.status}).</div>`;
           return;
         }
-        alert(`Dispute ${id} marked as ${action.toUpperCase()}!`);
-        loadData();
+        allCases = await res.json();
+        renderWorklist();
       } catch (err) {
-        alert('Action failed: ' + err);
+        worklist.innerHTML = `<div style="padding: 16px; color: var(--danger); font-size: 13px;">Error: ${escapeHtml(err.message)}</div>`;
       }
     }
 
-    function inspectRider(riderId) {
-      document.getElementById('trace-rider-id').value = riderId;
-      loadTrace();
+    function getFilteredCases() {
+      if (opsFilter === 'pending') {
+        return allCases.filter(c => c.status === 'PENDING');
+      }
+      return allCases;
     }
 
-    async function loadTrace() {
-      const riderId = document.getElementById('trace-rider-id').value.trim();
-      if (!riderId) return;
+    function renderWorklist() {
+      const worklist = document.getElementById('case-worklist');
+      const items = getFilteredCases();
+      worklist.innerHTML = '';
 
-      const container = document.getElementById('trace-timeline');
-      container.innerHTML = '<p style="color: var(--text-muted); font-size: 13px;">Loading trace steps...</p>';
+      if (!items.length) {
+        worklist.innerHTML = '<div style="padding: 18px; font-size: 13px; color: var(--text-muted);">No cases match this filter.</div>';
+        if (!allCases.length) resetObjectHeader();
+        return;
+      }
 
+      if (!selectedCaseId || !items.some(c => c.id === selectedCaseId)) {
+        selectedCaseId = items[0].id;
+      }
+
+      items.forEach(c => {
+        const itemEl = document.createElement('div');
+        itemEl.className = 'worklist-item' + (c.id === selectedCaseId ? ' selected' : '');
+        const amtText = c.amount !== null && c.amount !== undefined ? formatRupees(c.amount) : 'Review';
+        itemEl.innerHTML = `
+          <div class="worklist-top">
+            <span class="worklist-id">${escapeHtml(c.id)}</span>
+            ${statusBadgeHtml(c.status)}
+          </div>
+          <div class="worklist-sub">
+            <span>${escapeHtml(c.rider_name || c.rider_id)} (${escapeHtml(c.rider_id)})</span>
+            <strong style="color: var(--text);">${escapeHtml(amtText)}</strong>
+          </div>
+        `;
+        itemEl.addEventListener('click', () => {
+          selectedCaseId = c.id;
+          renderWorklist();
+        });
+        worklist.appendChild(itemEl);
+      });
+
+      const active = items.find(c => c.id === selectedCaseId) || items[0];
+      if (active) selectCase(active);
+    }
+
+    function resetObjectHeader() {
+      document.getElementById('obj-case-id').textContent = 'No Case Selected';
+      document.getElementById('obj-category').textContent = 'Payout Operations';
+      const badge = document.getElementById('obj-status-badge');
+      badge.className = 'badge badge-neutral';
+      badge.textContent = 'Queue Empty';
+      document.getElementById('obj-amount').textContent = '₹0.00';
+      document.getElementById('obj-meta').textContent = 'Pending cases will appear here when a rider dispute exceeds ₹200 or requires manual Ops review.';
+      document.getElementById('overview-content').innerHTML = '<p style="font-size: 13.5px; color: var(--text-muted);">No active case selected.</p>';
+      document.getElementById('action-content').innerHTML = '<p style="font-size: 13.5px; color: var(--text-muted);">No active case selected.</p>';
+    }
+
+    function selectCase(c) {
+      document.getElementById('obj-case-id').textContent = c.id || 'Case';
+      document.getElementById('obj-category').textContent = c.category || (c.type === 'approval' ? 'Ops Approval' : 'Escalation');
+
+      const badge = document.getElementById('obj-status-badge');
+      if (c.status === 'AUTO_PAID') { badge.className = 'badge badge-autopaid'; badge.textContent = 'Auto-Paid'; }
+      else if (c.status === 'APPROVED') { badge.className = 'badge badge-approved'; badge.textContent = 'Approved'; }
+      else if (c.status === 'REJECTED') { badge.className = 'badge badge-rejected'; badge.textContent = 'Rejected'; }
+      else { badge.className = 'badge badge-pending'; badge.textContent = 'Open / Pending Ops'; }
+
+      document.getElementById('obj-amount').textContent = c.amount !== null && c.amount !== undefined ? formatRupees(c.amount) : 'Manual';
+      document.getElementById('obj-meta').innerHTML = `
+        <span><strong>Rider:</strong> ${escapeHtml(c.rider_name || '—')} (${escapeHtml(c.rider_id)})</span>
+        <span><strong>City:</strong> ${escapeHtml(c.rider_city || '—')}</span>
+        <span><strong>Created:</strong> ${escapeHtml(formatTime(c.created_at) || c.created_at || '—')}</span>
+      `;
+
+      renderCaseOverview(c);
+      renderActionPanel(c);
+      document.getElementById('trace-rider-input').value = c.rider_id || '';
+      loadReasoningTrail(c.rider_id, c);
+    }
+
+    function renderCaseOverview(c) {
+      const breakdown = Array.isArray(c.math_breakdown) && c.math_breakdown.length
+        ? c.math_breakdown.map(line => `<li>${escapeHtml(line)}</li>`).join('')
+        : '<li>No ledger discrepancy lines attached (manual escalation).</li>';
+
+      const policyRule = c.type === 'autopay'
+        ? 'Amount <= ₹200 and first auto-pay of IST day -> Instant PaySwift'
+        : (c.type === 'approval'
+          ? 'Amount > ₹200 cap or second same-day payout -> Ops Approval Required'
+          : 'Route / Policy / Identity Exception -> Mandatory Ops Escalation');
+
+      document.getElementById('overview-content').innerHTML = `
+        <div class="kv-grid">
+          <div class="kv-item"><div class="kv-label">Rider ID</div><div class="kv-value">${escapeHtml(c.rider_id)}</div></div>
+          <div class="kv-item"><div class="kv-label">Rider Name</div><div class="kv-value">${escapeHtml(c.rider_name || '—')}</div></div>
+          <div class="kv-item"><div class="kv-label">Email</div><div class="kv-value">${escapeHtml(c.rider_email || '—')}</div></div>
+          <div class="kv-item"><div class="kv-label">Phone</div><div class="kv-value">${escapeHtml(c.rider_phone || '—')}</div></div>
+          <div class="kv-item"><div class="kv-label">City</div><div class="kv-value">${escapeHtml(c.rider_city || '—')}</div></div>
+          <div class="kv-item"><div class="kv-label">Trip / Reference</div><div class="kv-value">${escapeHtml(c.trip_id || (c.keys ? c.keys.join(', ') : c.id))}</div></div>
+          <div class="kv-item"><div class="kv-label">Policy Rule Checked</div><div class="kv-value">${escapeHtml(policyRule)}</div></div>
+          <div class="kv-item"><div class="kv-label">Dispute Reason</div><div class="kv-value">${escapeHtml(c.reason || '—')}</div></div>
+        </div>
+        <div class="calc-box">
+          <strong>Deterministic Payout Calculation</strong>
+          <ul>${breakdown}</ul>
+        </div>
+      `;
+    }
+
+    document.getElementById('trace-load-btn').addEventListener('click', () => {
+      const rid = document.getElementById('trace-rider-input').value.trim();
+      if (rid) loadReasoningTrail(rid, allCases.find(c => c.id === selectedCaseId));
+    });
+
+    async function loadReasoningTrail(riderId, activeCase) {
+      const container = document.getElementById('reasoning-content');
+      container.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Loading execution trace...</p>';
       try {
         const res = await opsFetch(`/trace/${encodeURIComponent(riderId)}`);
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          container.innerHTML = `<p style="font-size: 13px; color: var(--danger);">Could not load trace (HTTP ${res.status}).</p>`;
+          return;
         }
         const steps = await res.json();
-
-        if (!steps || steps.length === 0) {
-          const emptyMsg = document.createElement('p');
-          emptyMsg.style.cssText = 'color: var(--text-muted); font-size: 13px;';
-          emptyMsg.textContent = `No trace events recorded yet for ${riderId}.`;
-          container.innerHTML = '';
-          container.appendChild(emptyMsg);
+        if (!steps || !steps.length) {
+          container.innerHTML = `<p style="font-size: 13px; color: var(--text-muted);">No recorded trace steps for ${escapeHtml(riderId)} yet.</p>`;
           return;
         }
 
-        container.innerHTML = '';
-        steps.forEach(step => {
-          const item = document.createElement('div');
-          item.className = 'timeline-item';
-          
-          let badgeColor = 'var(--primary)';
-          if (step.type === 'tool_call') badgeColor = 'var(--purple)';
-          if (step.type === 'decision') badgeColor = 'var(--warning)';
-          if (step.type === 'reply') badgeColor = 'var(--success)';
-          if (step.type === 'error') badgeColor = 'var(--danger)';
-
-          const rawContent = typeof step.output === 'object'
-            ? JSON.stringify(step.output, null, 2)
-            : (step.output || JSON.stringify(step.input, null, 2) || '—');
-
-          item.innerHTML = `
-            <div class="timeline-dot" style="background: ${badgeColor}"></div>
-            <div class="timeline-meta">
-              <span style="font-weight: 600; color: ${badgeColor};">${escapeHtml(String(step.type || '').toUpperCase())}: ${escapeHtml(step.name)}</span>
-              <span>${escapeHtml(new Date(step.at).toLocaleTimeString())}</span>
+        let html = '<div class="reasoning-steps">';
+        steps.forEach((s, idx) => {
+          const outText = typeof s.output === 'object' && s.output !== null
+            ? JSON.stringify(s.output, null, 2)
+            : (s.output || JSON.stringify(s.input, null, 2) || '—');
+          html += `
+            <div class="r-step">
+              <div class="r-num">${idx + 1}</div>
+              <div class="r-body">
+                <div class="r-title">
+                  <span>${escapeHtml(String(s.type || '').toUpperCase())} · ${escapeHtml(s.name)}</span>
+                  <span style="font-weight: 500; color: var(--text-muted); font-size: 11.5px;">${escapeHtml(formatTime(s.at))}</span>
+                </div>
+                <div class="r-detail">${escapeHtml(outText)}</div>
+              </div>
             </div>
-            <div class="timeline-content">${escapeHtml(rawContent)}</div>
           `;
-          container.appendChild(item);
         });
+        html += '</div>';
+
+        const summaryText = activeCase
+          ? `Case ${activeCase.id} (${activeCase.rider_id}): ${activeCase.reason || 'Audited against 7-day IST window and ₹200 auto-pay cap.'}`
+          : `Completed ${steps.length} audited execution steps for rider ${riderId}.`;
+
+        html += `
+          <div class="summary-callout">
+            <strong>Audit Summary:</strong> ${escapeHtml(summaryText)}
+          </div>
+        `;
+        container.innerHTML = html;
       } catch (err) {
-        const errMsg = document.createElement('p');
-        errMsg.style.cssText = 'color: var(--danger); font-size: 13px;';
-        errMsg.textContent = `Failed to load trace: ${err}`;
-        container.innerHTML = '';
-        container.appendChild(errMsg);
+        container.innerHTML = `<p style="font-size: 13px; color: var(--danger);">Failed to load trace: ${escapeHtml(err.message)}</p>`;
       }
     }
 
-    // Initial load
-    loadData();
+    function renderActionPanel(c) {
+      const container = document.getElementById('action-content');
+      if (c.status !== 'PENDING') {
+        container.innerHTML = `
+          <div class="summary-callout">
+            <strong>Case Status:</strong> ${escapeHtml(c.status)} — No pending Ops action required.
+          </div>
+        `;
+        return;
+      }
+
+      selectedResolution = 'approve';
+      const amtDisplay = c.amount !== null && c.amount !== undefined ? formatRupees(c.amount) : '₹0.00';
+
+      container.innerHTML = `
+        <div class="option-card selected" id="opt-approve">
+          <div class="option-head">
+            <input type="radio" name="ops-resolution" value="approve" checked>
+            <span>Option A: Approve &amp; Trigger PaySwift Payout (${escapeHtml(amtDisplay)})</span>
+          </div>
+          <div class="option-desc">Idempotently settles ${escapeHtml(c.id)} via PaySwift (key: <code>ops-approve-${escapeHtml(c.id)}</code>) and notifies the rider in chat.</div>
+        </div>
+
+        <div class="option-card" id="opt-reject">
+          <div class="option-head">
+            <input type="radio" name="ops-resolution" value="reject">
+            <span>Option B: Reject with Reason</span>
+          </div>
+          <div class="option-desc">Marks the dispute as rejected, frees settlements if re-evaluated later, and posts the rejection notice to the rider's chat.</div>
+          <div style="margin: 10px 0 0 26px;">
+            <input type="text" id="reject-reason-input" class="input-field" placeholder="Optional rejection reason (e.g. Verified distance matches GPS log)">
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px; margin-top: 14px;">
+          <button type="button" class="btn btn-primary" id="submit-resolution-btn">Submit Resolution</button>
+          <span id="action-feedback" style="font-size: 12.5px; color: var(--text-muted);"></span>
+        </div>
+      `;
+
+      const optApprove = document.getElementById('opt-approve');
+      const optReject = document.getElementById('opt-reject');
+      const radioApprove = optApprove.querySelector('input[type="radio"]');
+      const radioReject = optReject.querySelector('input[type="radio"]');
+
+      const updateChoice = (choice) => {
+        selectedResolution = choice;
+        optApprove.classList.toggle('selected', choice === 'approve');
+        optReject.classList.toggle('selected', choice === 'reject');
+        radioApprove.checked = choice === 'approve';
+        radioReject.checked = choice === 'reject';
+      };
+
+      optApprove.addEventListener('click', () => updateChoice('approve'));
+      optReject.addEventListener('click', () => updateChoice('reject'));
+      document.getElementById('reject-reason-input').addEventListener('click', (e) => {
+        e.stopPropagation();
+        updateChoice('reject');
+      });
+
+      document.getElementById('submit-resolution-btn').addEventListener('click', () => submitResolution(c.id));
+    }
+
+    async function submitResolution(caseId) {
+      const btn = document.getElementById('submit-resolution-btn');
+      const feedback = document.getElementById('action-feedback');
+      btn.disabled = true;
+      feedback.textContent = 'Submitting...';
+
+      try {
+        const endpoint = selectedResolution === 'approve'
+          ? `/ops/pending/${encodeURIComponent(caseId)}/approve`
+          : `/ops/pending/${encodeURIComponent(caseId)}/reject`;
+        const fetchOpts = { method: 'POST' };
+        if (selectedResolution === 'reject') {
+          const reasonVal = (document.getElementById('reject-reason-input').value || '').trim();
+          fetchOpts.headers = { 'Content-Type': 'application/json' };
+          fetchOpts.body = JSON.stringify({ reason: reasonVal });
+        }
+
+        const res = await opsFetch(endpoint, fetchOpts);
+        const data = await res.json();
+        if (!res.ok) {
+          feedback.style.color = 'var(--danger)';
+          feedback.textContent = data.detail || `Error HTTP ${res.status}`;
+          btn.disabled = false;
+          return;
+        }
+        await refreshSystemStatus();
+        await loadOpsCases();
+        if (currentRider) await loadRiderHistory(currentRider.rider_id);
+      } catch (err) {
+        feedback.style.color = 'var(--danger)';
+        feedback.textContent = err.message;
+        btn.disabled = false;
+      }
+    }
+
+    // --- Right Rail: Data Sources Modal ---
+    document.querySelectorAll('.ds-row[data-table]').forEach(row => {
+      row.addEventListener('click', () => openDataPreview(row.getAttribute('data-table')));
+    });
+    document.getElementById('ds-modal-close').addEventListener('click', () => {
+      document.getElementById('ds-modal').classList.remove('open');
+    });
+    document.getElementById('ds-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'ds-modal') e.target.classList.remove('open');
+    });
+
+    async function openDataPreview(tableName) {
+      const modal = document.getElementById('ds-modal');
+      const title = document.getElementById('ds-modal-title');
+      const body = document.getElementById('ds-modal-body');
+      title.textContent = `PostgreSQL Table Preview: ${tableName}`;
+      body.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Loading rows...</p>';
+      modal.classList.add('open');
+
+      try {
+        const res = await opsFetch(`/api/ops/data-preview/${encodeURIComponent(tableName)}`);
+        if (!res.ok) {
+          body.innerHTML = `<p style="color: var(--danger); font-size: 13px;">Unable to load table (HTTP ${res.status}).</p>`;
+          return;
+        }
+        const data = await res.json();
+        const rows = data.rows || [];
+        if (!rows.length) {
+          body.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">No rows in this table.</p>';
+          return;
+        }
+        const cols = Object.keys(rows[0]);
+        let tableHtml = '<table><thead><tr>';
+        cols.forEach(col => { tableHtml += `<th>${escapeHtml(col)}</th>`; });
+        tableHtml += '</tr></thead><tbody>';
+        rows.forEach(r => {
+          tableHtml += '<tr>';
+          cols.forEach(col => { tableHtml += `<td>${escapeHtml(r[col] ?? '—')}</td>`; });
+          tableHtml += '</tr>';
+        });
+        tableHtml += '</tbody></table>';
+        body.innerHTML = tableHtml;
+      } catch (err) {
+        body.innerHTML = `<p style="color: var(--danger); font-size: 13px;">${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    // --- VIEW 2: RIDER PORTAL ---
+    async function loadDemoRiders() {
+      const container = document.getElementById('demo-rider-pills');
+      try {
+        const res = await fetch('/api/riders');
+        const riders = await res.json();
+        container.innerHTML = '';
+        if (!riders || !riders.length) {
+          container.innerHTML = '<span style="font-size: 12px; color: var(--text-muted);">No seeded riders found.</span>';
+          return;
+        }
+        riders.forEach(r => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'demo-pill';
+          btn.textContent = `${r.rider_id} · ${r.name || 'Rider'}`;
+          btn.addEventListener('click', () => performRiderLogin(r.rider_id));
+          container.appendChild(btn);
+        });
+      } catch (err) {
+        container.textContent = 'Could not load seeded riders.';
+      }
+    }
+
+    function showLoginError(msg) {
+      const el = document.getElementById('login-error');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    async function performRiderLogin(identifier) {
+      document.getElementById('login-error').style.display = 'none';
+      const btn = document.getElementById('login-submit-btn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/riders/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: identifier.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showLoginError(data.detail || 'Rider account not found.');
+          return;
+        }
+        currentRider = data;
+        activeThreadId = 'default';
+        localDraftThreads = [];
+        renderedMsgKeys = new Set();
+        renderedReceiptKeys = new Set();
+        localStorage.setItem(STORAGE_RIDER_KEY, data.rider_id);
+        renderRiderProfile();
+        await loadRiderHistory(data.rider_id, { incremental: false });
+      } catch (err) {
+        showLoginError('Sign in failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderRiderProfile() {
+      document.getElementById('rider-login-view').style.display = 'none';
+      document.getElementById('rider-app-view').style.display = 'grid';
+      const initials = (currentRider.name || currentRider.rider_id || 'R')
+        .split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+      document.getElementById('profile-avatar').textContent = initials;
+      document.getElementById('profile-name').textContent = currentRider.name || currentRider.rider_id;
+      document.getElementById('profile-id').textContent = currentRider.rider_id;
+      document.getElementById('profile-meta').innerHTML = `
+        <div><strong>Email:</strong> ${escapeHtml(currentRider.email || '—')}</div>
+        <div><strong>Phone:</strong> ${escapeHtml(currentRider.phone || '—')}</div>
+        <div><strong>City:</strong> ${escapeHtml(currentRider.city || '—')}</div>
+      `;
+    }
+
+    function logoutRider() {
+      currentRider = null;
+      activeThreadId = 'default';
+      localDraftThreads = [];
+      renderedMsgKeys = new Set();
+      renderedReceiptKeys = new Set();
+      localStorage.removeItem(STORAGE_RIDER_KEY);
+      document.getElementById('chat-thread').innerHTML = '';
+      document.getElementById('rider-app-view').style.display = 'none';
+      document.getElementById('rider-login-view').style.display = 'flex';
+      document.getElementById('login-identifier').value = '';
+    }
+
+    document.getElementById('rider-login-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = document.getElementById('login-identifier').value;
+      if (val.trim()) performRiderLogin(val);
+    });
+    document.getElementById('rider-logout-btn').addEventListener('click', logoutRider);
+    document.getElementById('rider-sync-btn').addEventListener('click', () => {
+      if (currentRider) loadRiderHistory(currentRider.rider_id, { incremental: true });
+    });
+    document.getElementById('new-thread-btn').addEventListener('click', () => {
+      if (!currentRider || isStreamingChat) return;
+      const newId = `thr-${Date.now()}`;
+      localDraftThreads.unshift({
+        thread_id: newId,
+        title: 'New Dispute Thread',
+        last_at: new Date().toISOString(),
+        message_count: 0,
+        status: 'ACTIVE',
+        status_label: 'New'
+      });
+      switchRiderThread(newId);
+    });
+
+    async function switchRiderThread(threadId) {
+      activeThreadId = threadId;
+      renderedMsgKeys = new Set();
+      renderedReceiptKeys = new Set();
+      document.getElementById('chat-thread').innerHTML = '';
+      if (currentRider) {
+        await loadRiderHistory(currentRider.rider_id, { incremental: false });
+      }
+    }
+
+    async function loadRiderHistory(riderId, opts = {}) {
+      const incremental = opts.incremental !== false;
+      try {
+        const url = `/api/riders/${encodeURIComponent(riderId)}/history?thread_id=${encodeURIComponent(activeThreadId)}`;
+        const res = await fetch(url);
+        if (res.status === 404) {
+          logoutRider();
+          return;
+        }
+        const data = await res.json();
+        currentRider = data.rider;
+        renderRiderProfile();
+
+        const serverThreads = data.threads || [];
+        // On initial login, snap activeThreadId to the newest existing thread if we had not picked a draft
+        if (!incremental && serverThreads.length > 0 && !localDraftThreads.some(d => d.thread_id === activeThreadId)) {
+          if (!serverThreads.some(t => t.thread_id === activeThreadId)) {
+            activeThreadId = serverThreads[0].thread_id;
+            const reRes = await fetch(`/api/riders/${encodeURIComponent(riderId)}/history?thread_id=${encodeURIComponent(activeThreadId)}`);
+            if (reRes.ok) {
+              const reData = await reRes.json();
+              renderRiderThreads(reData.threads || []);
+              renderRiderTickets(reData.tickets || []);
+              syncChatMessages(reData.messages || [], reData.payouts || [], false);
+              return;
+            }
+          }
+        }
+
+        renderRiderThreads(serverThreads);
+        renderRiderTickets(data.tickets || []);
+        syncChatMessages(data.messages || [], data.payouts || [], incremental);
+      } catch (err) {
+        console.error('Error loading rider history:', err);
+      }
+    }
+
+    function renderRiderThreads(serverThreads) {
+      const list = document.getElementById('rider-threads-list');
+      list.innerHTML = '';
+
+      const merged = [...serverThreads];
+      localDraftThreads = localDraftThreads.filter(
+        d => !serverThreads.some(s => s.thread_id === d.thread_id)
+      );
+      localDraftThreads.forEach(d => merged.unshift(d));
+
+      if (!merged.length) {
+        merged.push({
+          thread_id: activeThreadId || 'default',
+          title: 'Current Dispute Thread',
+          last_at: '',
+          message_count: 0,
+          status: 'ACTIVE',
+          status_label: 'Active'
+        });
+      }
+
+      merged.forEach(t => {
+        const card = document.createElement('div');
+        card.className = 'thread-card' + (t.thread_id === activeThreadId ? ' active' : '');
+        let badgeCls = 'badge-neutral';
+        if (t.status === 'AUTO_PAID' || t.status === 'APPROVED') badgeCls = 'badge-autopaid';
+        else if (t.status === 'PENDING') badgeCls = 'badge-pending';
+        else if (t.status === 'REJECTED') badgeCls = 'badge-rejected';
+
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px;">
+            <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(t.title || 'Dispute Thread')}</strong>
+            <span class="badge ${badgeCls}" style="font-size: 10.5px; padding: 1px 7px;">${escapeHtml(t.status_label || t.status || 'Active')}</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between;">
+            <span>${escapeHtml(t.thread_id)}</span>
+            <span>${escapeHtml(String(t.message_count || 0))} msgs</span>
+          </div>
+        `;
+        card.addEventListener('click', () => {
+          if (t.thread_id !== activeThreadId && !isStreamingChat) {
+            switchRiderThread(t.thread_id);
+          }
+        });
+        list.appendChild(card);
+      });
+    }
+
+    function renderRiderTickets(tickets) {
+      const list = document.getElementById('rider-tickets-list');
+      list.innerHTML = '';
+      if (!tickets.length) {
+        list.innerHTML = '<p style="font-size: 12.5px; color: var(--text-muted);">No dispute tickets yet. Send a message to start an audit.</p>';
+        return;
+      }
+      tickets.forEach(t => {
+        const card = document.createElement('div');
+        card.className = 'ticket-row-card';
+        const amtText = t.amount !== null && t.amount !== undefined ? formatRupees(t.amount) : 'Review';
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;">
+            <strong>${escapeHtml(t.id)}</strong>
+            ${statusBadgeHtml(t.status)}
+          </div>
+          <div style="font-weight: 600; margin-bottom: 2px;">${escapeHtml(amtText)} · ${escapeHtml((t.type || '').toUpperCase())}</div>
+          <div style="color: var(--text-muted); font-size: 12px;">${escapeHtml(t.reason || '')}</div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function createBubbleElement(sender, htmlBody, timeStr, isResolution = false, tickText = '✓✓') {
+      const wrap = document.createElement('div');
+      const isRider = sender === 'rider';
+      wrap.className = `bubble-wrap ${isRider ? 'rider' : 'agent'}`;
+      wrap.innerHTML = `
+        <div class="bubble ${isResolution ? 'resolution-card' : ''}">${htmlBody}</div>
+        <div class="bubble-meta">
+          <span class="meta-time">${escapeHtml(timeStr)}</span>
+          ${isRider ? `<span class="double-check">${escapeHtml(tickText)}</span>` : ''}
+        </div>
+      `;
+      return wrap;
+    }
+
+    function syncChatMessages(messages, payouts, incremental) {
+      const thread = document.getElementById('chat-thread');
+      const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90;
+
+      if (!incremental) {
+        thread.innerHTML = '';
+        renderedMsgKeys = new Set();
+        renderedReceiptKeys = new Set();
+      }
+
+      if (!messages.length && renderedMsgKeys.size === 0) {
+        if (!thread.querySelector('.welcome-placeholder')) {
+          const welcome = createBubbleElement(
+            'agent',
+            formatSafeMessage(`Namaste **${currentRider.name || currentRider.rider_id}**! Apna payout, surge, incentive ya penalty issue batayein (date ya trip ID ke saath).`),
+            'Dispute Resolution Desk'
+          );
+          welcome.classList.add('welcome-placeholder');
+          thread.appendChild(welcome);
+        }
+        return;
+      }
+
+      const placeholder = thread.querySelector('.welcome-placeholder');
+      if (placeholder && messages.length > 0) {
+        placeholder.remove();
+      }
+
+      let appended = false;
+      messages.forEach(m => {
+        const key = String(m.id);
+        if (renderedMsgKeys.has(key)) return;
+        renderedMsgKeys.add(key);
+
+        const isRider = m.sender === 'rider';
+        const isResolution = !isRider && (
+          String(m.text || '').startsWith('Admin Update:') ||
+          String(m.text || '').includes('PaySwift')
+        );
+        const el = createBubbleElement(
+          m.sender,
+          formatSafeMessage(m.text),
+          formatTime(m.created_at),
+          isResolution,
+          '✓✓'
+        );
+        el.setAttribute('data-msg-id', key);
+        thread.appendChild(el);
+        appended = true;
+      });
+
+      const paidReceipts = (payouts || []).filter(p => p.status === 'paid');
+      paidReceipts.forEach(p => {
+        const rKey = `${p.key}:${p.ref || ''}`;
+        if (renderedReceiptKeys.has(rKey)) return;
+        renderedReceiptKeys.add(rKey);
+        const wrap = document.createElement('div');
+        wrap.className = 'bubble-wrap agent';
+        wrap.innerHTML = `
+          <div class="receipt-card">
+            <strong>PaySwift Payout Receipt</strong><br>
+            • ${escapeHtml(p.key)}: ${escapeHtml(formatRupees(p.amount))} (Ref: ${escapeHtml(p.ref || 'PaySwift')})
+          </div>
+        `;
+        thread.appendChild(wrap);
+        appended = true;
+      });
+
+      if (appended && (nearBottom || !incremental)) {
+        thread.scrollTop = thread.scrollHeight;
+      }
+    }
+
+    async function sendChatMessage(text) {
+      if (!currentRider || !text.trim() || isStreamingChat) return;
+      const cleanText = text.trim();
+      const input = document.getElementById('chat-input');
+      const sendBtn = document.getElementById('chat-send-btn');
+      const statusLine = document.getElementById('chat-status-line');
+      const thread = document.getElementById('chat-thread');
+
+      const placeholder = thread.querySelector('.welcome-placeholder');
+      if (placeholder) placeholder.remove();
+
+      const clockMode = document.getElementById('clock-mode').value;
+      const receivedAt = clockMode === 'replay' ? '2026-09-22T10:30:00Z' : new Date().toISOString();
+      const msgId = `ui.${currentRider.rider_id}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
+
+      // 1. Optimistic rider bubble (immediately visible, single sending mark, input cleared)
+      const optRiderEl = createBubbleElement('rider', formatSafeMessage(cleanText), formatTime(receivedAt), false, '◷');
+      thread.appendChild(optRiderEl);
+      input.value = '';
+
+      // 2. Live typing agent bubble placeholder
+      const typingHtml = `
+        <div class="typing-row">
+          <div class="typing-dots"><span></span><span></span><span></span></div>
+          <span class="typing-status-label">DisputeAgent is verifying trip logs &amp; policy...</span>
+        </div>
+      `;
+      const liveAgentEl = createBubbleElement('agent', typingHtml, formatTime(receivedAt), false);
+      const liveBubble = liveAgentEl.querySelector('.bubble');
+      const liveTime = liveAgentEl.querySelector('.meta-time');
+      thread.appendChild(liveAgentEl);
+      thread.scrollTop = thread.scrollHeight;
+
+      isStreamingChat = true;
+      sendBtn.disabled = true;
+      statusLine.textContent = 'Checking trip & payout records...';
+
+      let streamedText = '';
+      let finalReply = '';
+      let donePayload = null;
+
+      try {
+        const res = await fetch('/api/chat/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message_id: msgId,
+            rider_id: currentRider.rider_id,
+            text: cleanText,
+            received_at: receivedAt,
+            thread_id: activeThreadId
+          })
+        });
+
+        if (!res.ok || !res.body) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            if (!frame.trim()) continue;
+            let eventName = 'message';
+            let dataLine = '';
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) continue;
+            let payload = {};
+            try { payload = JSON.parse(dataLine); } catch { continue; }
+
+            if (eventName === 'status') {
+              statusLine.textContent = payload.label || 'Processing...';
+              const statusSpan = liveBubble.querySelector('.typing-status-label');
+              if (statusSpan) statusSpan.textContent = payload.label || 'Processing...';
+            } else if (eventName === 'token') {
+              streamedText += (payload.delta || '');
+              liveBubble.innerHTML = formatSafeMessage(streamedText);
+              thread.scrollTop = thread.scrollHeight;
+            } else if (eventName === 'done') {
+              donePayload = payload;
+              finalReply = payload.reply || streamedText;
+            } else if (eventName === 'error') {
+              finalReply = payload.message || 'Message processing failed. Please try again.';
+            }
+          }
+        }
+
+        const resolvedText = finalReply || streamedText || 'Request processed.';
+        const isRes = resolvedText.includes('PaySwift') || resolvedText.startsWith('Admin Update:');
+        if (isRes) liveBubble.classList.add('resolution-card');
+        liveBubble.innerHTML = formatSafeMessage(resolvedText);
+        liveTime.textContent = formatTime(new Date().toISOString());
+
+        const tickEl = optRiderEl.querySelector('.double-check');
+        if (tickEl) tickEl.textContent = '✓✓';
+
+        if (donePayload) {
+          if (donePayload.rider_msg_id) renderedMsgKeys.add(String(donePayload.rider_msg_id));
+          if (donePayload.agent_msg_id) renderedMsgKeys.add(String(donePayload.agent_msg_id));
+        }
+
+        await loadRiderHistory(currentRider.rider_id, { incremental: true });
+        await refreshSystemStatus();
+      } catch (err) {
+        console.error('Stream error:', err);
+        liveBubble.innerHTML = formatSafeMessage('Connection error while verifying dispute. Please try again.');
+      } finally {
+        isStreamingChat = false;
+        sendBtn.disabled = false;
+        statusLine.textContent = 'Online · Policy & PaySwift Synced';
+        input.focus();
+      }
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendChatMessage(document.getElementById('chat-input').value);
+    });
+
+    document.querySelectorAll('.chip-btn').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.getElementById('chat-input').value = chip.getAttribute('data-text') || '';
+        document.getElementById('chat-input').focus();
+      });
+    });
+
+    // --- Boot ---
+    async function init() {
+      refreshSystemStatus();
+      setInterval(refreshSystemStatus, 15000);
+      loadDemoRiders();
+      loadOpsCases();
+
+      const savedRiderId = localStorage.getItem(STORAGE_RIDER_KEY);
+      if (savedRiderId) {
+        await performRiderLogin(savedRiderId);
+      }
+
+      setInterval(() => {
+        if (currentView === 'rider' && currentRider && !isStreamingChat) {
+          loadRiderHistory(currentRider.rider_id, { incremental: true });
+        }
+      }, 10000);
+    }
+
+    init();
   </script>
 </body>
 </html>

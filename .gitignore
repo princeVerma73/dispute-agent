@@ -1,13 +1,11 @@
 .env
 venv/
+.venv/
 node_modules/
 __pycache__/
 *.pyc
-
-# third-party / not ours: add your own copies locally, never commit
-data/
-payswift/
+.pytest_cache/
+*.db
+build.log
 ai-logs/
 .vscode/
-
-build.log

@@ -1,0 +1,11 @@
+rider_id,name,email,phone,city
+R001,Amit Sharma,amit.sharma@ridermail.in,+919810112201,Delhi
+R002,Vikram Singh,vikram.singh@ridermail.in,+919845223302,Bengaluru
+R003,Suresh Yadav,suresh.yadav@ridermail.in,+919820334403,Mumbai
+R004,Deepak Verma,deepak.verma@ridermail.in,+919822445504,Pune
+R005,Rahul Nair,rahul.nair@ridermail.in,+919849556605,Hyderabad
+R006,Karan Patel,karan.patel@ridermail.in,+919825667706,Ahmedabad
+R007,Manoj Tiwari,manoj.tiwari@ridermail.in,+919829778807,Jaipur
+R008,Arjun Das,arjun.das@ridermail.in,+919830889908,Kolkata
+R009,Imran Khan,imran.khan@ridermail.in,+919839990009,Lucknow
+R010,Sanjay Gupta,sanjay.gupta@ridermail.in,+919840102010,Chennai

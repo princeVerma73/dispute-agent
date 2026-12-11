@@ -1,10 +1,11 @@
-from sqlalchemy import Column, String, Float, Integer, Text
+from sqlalchemy import Column, String, Float, Integer, Text, inspect, text
 from app.db.session import Base, engine
 
 class Rider(Base):
     __tablename__ = "riders"
     rider_id = Column(String, primary_key=True)
     name = Column(String)
+    email = Column(String, nullable=True)
     phone = Column(String)
     city = Column(String)
 
@@ -30,6 +31,7 @@ class ConversationMessage(Base):
     __tablename__ = "conversation_messages"
     id = Column(Integer, primary_key=True, autoincrement=True)
     message_id = Column(String, unique=True, index=True)
+    thread_id = Column(String, index=True, nullable=True)
     rider_id = Column(String, index=True)
     sender = Column(String)  # 'rider' or 'agent'
     text = Column(Text)
@@ -73,3 +75,15 @@ class Settlement(Base):
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    if "riders" in table_names:
+        existing_cols = {col["name"] for col in inspector.get_columns("riders")}
+        if "email" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE riders ADD COLUMN email VARCHAR"))
+    if "conversation_messages" in table_names:
+        msg_cols = {col["name"] for col in inspector.get_columns("conversation_messages")}
+        if "thread_id" not in msg_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE conversation_messages ADD COLUMN thread_id VARCHAR"))

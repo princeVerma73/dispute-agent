@@ -4,6 +4,7 @@ import pandas as pd
 from app.db.session import SessionLocal
 from app.db.models import init_db, Rider, Trip, PayoutLine
 from app.agent.calculator import normalize_rider_id, to_ist_date
+from app.cache import app_cache
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +34,12 @@ def seed_database():
         )
         df_riders.drop_duplicates(subset=["rider_id"], inplace=True)
         for _, row in df_riders.iterrows():
+            raw_email = row.get("email")
+            email_val = str(raw_email).strip() if pd.notna(raw_email) and str(raw_email).strip() else None
             db.merge(Rider(
                 rider_id=str(row.get("rider_id")),
                 name=str(row.get("name", "")),
+                email=email_val,
                 phone=str(row.get("phone", "")),
                 city=str(row.get("city", ""))
             ))
@@ -108,6 +112,7 @@ def seed_database():
     # Commit all seeded records and close session
     db.commit()
     db.close()
+    app_cache.clear()
     print("Database seeding completed successfully.")
 
 

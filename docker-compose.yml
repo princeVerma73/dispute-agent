@@ -2,15 +2,15 @@ services:
   db:
     image: postgres:15
     environment:
-      POSTGRES_DB: dispute_agent
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ${POSTGRES_DB:-dispute_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-dispute_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d dispute_agent"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dispute_user} -d ${POSTGRES_DB:-dispute_agent}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -24,6 +24,11 @@ services:
     build: ./payswift
     ports:
       - "8081:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   web:
     build: .
@@ -33,17 +38,25 @@ services:
       db:
         condition: service_healthy
       payswift:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./app:/app/app
       - ./ops-ui:/app/ops-ui
+      - ./data:/app/data
     environment:
-      - DATABASE_URL=postgresql://user:password@db:5432/dispute_agent
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-dispute_user}:${POSTGRES_PASSWORD:-local_dev_only}@db:5432/${POSTGRES_DB:-dispute_agent}
       - PAYSWIFT_BASE_URL=http://payswift:8081
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
       - LLM_ORDER=${LLM_ORDER:-groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash}
       - ALLOW_RESET=${ALLOW_RESET:-1}
+      - REDIS_URL=${REDIS_URL:-}
+      - OPS_API_KEY=${OPS_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:

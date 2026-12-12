@@ -190,5 +190,53 @@
       "escalation": "no",
       "reply_mentions": ["150"]
     }
+  },
+  {
+    "rider_id": "R003",
+    "scenario": "Multi-turn < 12 trips incentive refusal (10 trips on 2026-09-19 -> Rs 0 paid)",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.mt.009.1",
+        "text": "2026-09-19 ko daily incentive Rs 150 nahi mila.",
+        "received_at": "2026-09-22T16:00:00Z"
+      },
+      {
+        "from": "rider",
+        "message_id": "wamid.mt.009.2",
+        "text": "Mere kitne completed trips record hue hain aur kitne chahiye?",
+        "received_at": "2026-09-22T16:02:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 0,
+      "approval": null,
+      "escalation": "no",
+      "reply_mentions": ["10", "12"]
+    }
+  },
+  {
+    "rider_id": "R010",
+    "scenario": "Multi-turn GPS route distance dispute -> escalated to Ops, Rs 0 paid",
+    "turns": [
+      {
+        "from": "rider",
+        "message_id": "wamid.mt.010.1",
+        "text": "2026-09-21 ko trip T1010 mein GPS distance 5 km dikha raha hai par main 9 km chala tha.",
+        "received_at": "2026-09-22T17:00:00Z"
+      },
+      {
+        "from": "rider",
+        "message_id": "wamid.mt.010.2",
+        "text": "Mera route check karke Ops team ko escalate kar do.",
+        "received_at": "2026-09-22T17:02:00Z"
+      }
+    ],
+    "expected": {
+      "payout": 0,
+      "approval": null,
+      "escalation": "required",
+      "reply_mentions_any": ["Ops", "Operations"]
+    }
   }
 ]

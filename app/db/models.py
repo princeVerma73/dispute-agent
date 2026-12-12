@@ -75,15 +75,14 @@ class Settlement(Base):
 
 def init_db():
     Base.metadata.create_all(bind=engine)
-    inspector = inspect(engine)
-    table_names = set(inspector.get_table_names())
-    if "riders" in table_names:
-        existing_cols = {col["name"] for col in inspector.get_columns("riders")}
-        if "email" not in existing_cols:
-            with engine.begin() as conn:
+    with engine.begin() as conn:
+        inspector = inspect(conn)
+        table_names = set(inspector.get_table_names())
+        if "riders" in table_names:
+            existing_cols = {col["name"] for col in inspector.get_columns("riders")}
+            if "email" not in existing_cols:
                 conn.execute(text("ALTER TABLE riders ADD COLUMN email VARCHAR"))
-    if "conversation_messages" in table_names:
-        msg_cols = {col["name"] for col in inspector.get_columns("conversation_messages")}
-        if "thread_id" not in msg_cols:
-            with engine.begin() as conn:
+        if "conversation_messages" in table_names:
+            msg_cols = {col["name"] for col in inspector.get_columns("conversation_messages")}
+            if "thread_id" not in msg_cols:
                 conn.execute(text("ALTER TABLE conversation_messages ADD COLUMN thread_id VARCHAR"))

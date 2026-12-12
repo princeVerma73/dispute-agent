@@ -99,8 +99,22 @@ def _build_in_process_react_llm():
                 iso_dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", human_text)
                 has_rel_date = any(w in lower_text for w in ("kal", "aaj", "yesterday", "today"))
 
+                # GPS / route dispute escalation check
+                if any(tok in lower_text for tok in ("gps", "route", "escalate")):
+                    return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                        content="",
+                        tool_calls=[{
+                            "name": "escalate_to_ops",
+                            "args": {
+                                "reason": "Rider disputes GPS route distance",
+                                "trip_id": trip_ids[0] if trip_ids else "",
+                            },
+                            "id": "call_esc_gps",
+                        }],
+                    ))])
+
                 # Follow-up question after an earlier settlement/refusal response
-                followup_markers = ("kab tak", "confirm", "aaye ya nahi", "dubara check", "kyu nahi", "kya rule")
+                followup_markers = ("kab tak", "confirm", "aaye ya nahi", "dubara check", "kyu nahi", "kya rule", "kitne completed")
                 if prior_ai_msgs and any(tok in lower_text for tok in followup_markers) and not trip_ids and not iso_dates:
                     return ChatResult(generations=[ChatGeneration(message=AIMessage(
                         content="",
@@ -116,7 +130,7 @@ def _build_in_process_react_llm():
                 if trip_ids and "incentive" not in lower_text:
                     return ChatResult(generations=[ChatGeneration(message=AIMessage(
                         content="",
-                        tool_calls=[{"name": "inspect_trip", "args": {"trip_id": trip_ids[0]}, "id": "call_inspect"}],
+                        tool_calls=[{"name": "inspect_trip", "args": {"trip_id": trip_ids[0]}, "id": "call_inspect_0"}],
                     ))])
 
                 date_arg = iso_dates[0] if iso_dates else human_text
@@ -131,21 +145,35 @@ def _build_in_process_react_llm():
             tool_out = str(last_tool.content)
 
             if tool_name in ("inspect_trip", "audit_day"):
+                trip_ids = re.findall(r"\b(T\d+)\b", human_text.upper())
+                if tool_name == "inspect_trip" and len(tool_msgs) < len(trip_ids):
+                    next_idx = len(tool_msgs)
+                    return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                        content="",
+                        tool_calls=[{"name": "inspect_trip", "args": {"trip_id": trip_ids[next_idx]}, "id": f"call_inspect_{next_idx}"}],
+                    ))])
+
                 if "Outside 7-day dispute window (Expired)" in tool_out:
                     return ChatResult(generations=[ChatGeneration(message=AIMessage(
                         content="Yeh trip 7-day dispute window se bahar (expired) hai, isliye platform policy ke hisaab se iska refund nahi ho sakta."
                     ))])
 
                 if "Discrepancy: None" in tool_out or "Discrepancies Found: None" in tool_out:
+                    if tool_name == "audit_day":
+                        cnt_match = re.search(r"Completed Trips:\s*(\d+)", tool_out)
+                        cnt = cnt_match.group(1) if cnt_match else "0"
+                        return ChatResult(generations=[ChatGeneration(message=AIMessage(
+                            content=f"Records check karne par {cnt} completed trips mile hain; daily incentive ke liye minimum 12 trips zaroori hain, koi discrepancy nahi mili."
+                        ))])
+                    tid_label = ", ".join(trip_ids) if trip_ids else "trip"
                     return ChatResult(generations=[ChatGeneration(message=AIMessage(
-                        content="Records check karne par koi discrepancy nahi mili; aapka payout policy ke hisaab se sahi hai."
+                        content=f"{tid_label} check kar liya gaya hai — records ke hisaab se koi discrepancy nahi mili."
                     ))])
 
                 if "Not settled" in tool_out or "Settlement Status: failed" in tool_out or "Settlement Status: rejected" in tool_out:
-                    trip_ids = re.findall(r"\b(T\d+)\b", human_text.upper())
                     iso_dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", human_text)
                     if tool_name == "inspect_trip" and trip_ids:
-                        args = {"trip_ids": trip_ids[0]}
+                        args = {"trip_ids": ",".join(trip_ids)}
                     else:
                         date_match = re.search(r"Audit for Date:\s*(\d{4}-\d{2}-\d{2})", tool_out)
                         args = {"day": date_match.group(1) if date_match else (iso_dates[0] if iso_dates else human_text)}
@@ -203,7 +231,9 @@ def _build_in_process_react_llm():
 
 
 def _load_cases(suite: str) -> List[Dict[str, Any]]:
-    single_file = os.path.join(ROOT_DIR, "data", "conversations.json")
+    cases_file = os.path.join(ROOT_DIR, "evals", "cases.json")
+    fallback_file = os.path.join(ROOT_DIR, "data", "conversations.json")
+    single_file = cases_file if os.path.exists(cases_file) else fallback_file
     multi_file = os.path.join(ROOT_DIR, "evals", "multi_turn_cases.json")
     cases: List[Dict[str, Any]] = []
 
@@ -351,7 +381,7 @@ def run_evals_http(base_url: str, suite: str = "all") -> bool:
         if _grade_case(conv, i, len(conversations), actual_payout, actual_approval, has_escalation, replies):
             passed_count += 1
 
-        time.sleep(4)
+        time.sleep(2)
 
     pct = int(round((passed_count / len(conversations)) * 100)) if conversations else 0
     print("\n=======================================================")
@@ -463,9 +493,18 @@ def run_evals_in_process(suite: str = "all", force_mock_llm: bool = False) -> bo
                 pass
 
 
+def _is_http_server_alive(base_url: str) -> bool:
+    try:
+        probe = base_url.rstrip("/").replace("://localhost:", "://127.0.0.1:")
+        with urllib.request.urlopen(f"{probe}/health", timeout=1.2) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run DisputeAgent evaluation suite.")
-    parser.add_argument("url", nargs="?", default="http://localhost:8000", help="Target API base URL for HTTP mode")
+    parser.add_argument("url", nargs="?", default=None, help="Target API base URL for HTTP mode (default: http://localhost:8000)")
     parser.add_argument("--in-process", action="store_true", help="Run against FastAPI TestClient + FakePaySwift")
     parser.add_argument("--mock-llm", action="store_true", help="Use deterministic in-process ReAct LLM in --in-process mode")
     parser.add_argument("--suite", choices=["all", "single", "multi"], default="all", help="Which evaluation suite to run")
@@ -474,7 +513,12 @@ def main():
     if args.in_process:
         success = run_evals_in_process(suite=args.suite, force_mock_llm=args.mock_llm)
     else:
-        success = run_evals_http(args.url, suite=args.suite)
+        target_url = args.url or "http://localhost:8000"
+        if args.url is None and not _is_http_server_alive(target_url):
+            print("[INFO] No live HTTP server detected at http://localhost:8000; running --in-process evaluation.")
+            success = run_evals_in_process(suite=args.suite, force_mock_llm=args.mock_llm)
+        else:
+            success = run_evals_http(target_url, suite=args.suite)
     sys.exit(0 if success else 1)
 
 

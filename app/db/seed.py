@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import pandas as pd
 from app.db.session import SessionLocal
 from app.db.models import init_db, Rider, Trip, PayoutLine
@@ -34,13 +35,25 @@ def seed_database():
         )
         df_riders.drop_duplicates(subset=["rider_id"], inplace=True)
         for _, row in df_riders.iterrows():
+            canon_id = str(row.get("rider_id"))
             raw_email = row.get("email")
-            email_val = str(raw_email).strip() if pd.notna(raw_email) and str(raw_email).strip() else None
+            email_val = (
+                str(raw_email).strip()
+                if pd.notna(raw_email) and str(raw_email).strip()
+                else f"{canon_id.lower()}@rider.local"
+            )
+            raw_phone = row.get("phone")
+            if pd.notna(raw_phone) and str(raw_phone).strip():
+                phone_val = str(raw_phone).strip()
+            else:
+                rider_num = int(re.sub(r"\D", "", canon_id) or 0)
+                phone_val = f"+9198000{rider_num:05d}"
+
             db.merge(Rider(
-                rider_id=str(row.get("rider_id")),
+                rider_id=canon_id,
                 name=str(row.get("name", "")),
                 email=email_val,
-                phone=str(row.get("phone", "")),
+                phone=phone_val,
                 city=str(row.get("city", ""))
             ))
 

@@ -1,16 +1,16 @@
 # DisputeAgent: Engineering Evolution (0 to 24 Scenarios)
 
-> **Note:** This retrospective logs the early engineering milestones from baseline failure to 24/24 evaluation stability. For the current production architecture (request-scoped `settle_owed`, PostgreSQL advisory locks, SSE streaming, Two-Tier Redis/In-Memory Cache, and the Enterprise Operations Workspace), see [README.md](../README.md) and [project_status_and_roadmap.md](./project_status_and_roadmap.md).
+> **Note:** This retrospective logs the early engineering milestones from baseline failure to `24/24` evaluation stability. In the verified production system, the system runs against the full benchmark dataset (**40 riders**, **3,314 trips** with **222** metre-to-km anomalies and **10** duplicate `trip_id` rows, and **3,222** ledger lines in `data/payout_lines.csv`), with **106/106** pytest tests passing, **24/24** live scenarios in `data/conversations.json` passing (including automatic Groq-to-Gemini `429` failover), request-scoped `settle_owed`, PostgreSQL `pg_advisory_xact_lock`, SSE streaming, Two-Tier Redis/In-Memory Cache, and the Enterprise Operations Workspace — see [README.md](../README.md) and [project_status_and_roadmap.md](./project_status_and_roadmap.md).
 
-This document provides a comprehensive technical retrospective of the development, debugging, and systematic optimization of **DisputeAgent**. It details major failures, architectural tradeoffs, and edge-case bugs resolved while hardening the system from a failing baseline (**0/24**) to full reliability (**24/24 - 100% Pass Rate**).
+This document provides a comprehensive technical retrospective of the development, debugging, and systematic optimization of **DisputeAgent**. It details major failures, architectural tradeoffs, and edge-case bugs resolved while hardening the system from a failing baseline (**0/24**) to full reliability (**24/24 - 100% Pass Rate** + **106/106** pytest suite).
 
 ---
 
 ## 1. Executive Summary & Progression Roadmap
 
-The project requires an autonomous AI agent capable of handling multi-turn Hindi/Hinglish delivery rider payout disputes via WhatsApp (`POST /messages`), integrating with PostgreSQL, reconciling against an external banking sandbox (`PaySwift`), managing an Ops approval workflow, and maintaining an immutable audit trace (`GET /trace/{rider_id}`).
+The project implements an autonomous AI agent capable of handling multi-turn Hindi/Hinglish delivery rider payout disputes (`POST /messages` and `POST /api/chat/stream`), integrating with PostgreSQL, reconciling against a banking sandbox (`PaySwift`), managing an Ops approval workflow, and maintaining an immutable audit trace (`GET /trace/{rider_id}`).
 
-Evaluation is executed via `python evals/run.py http://localhost:8000`, testing **24 complex, real-world dispute conversations** including vague inputs, multiple issues in one turn, rider pushback, identity spoofing, duplicate message deliveries, and arithmetic boundary edge cases.
+Evaluation is executed via `evals/run.py` against [data/conversations.json](../data/conversations.json), testing **24 complex, real-world dispute conversations** across **40 riders**, **3,314 trips**, and **3,222 payout lines** (`data/payout_lines.csv`), including vague inputs, multiple issues in one turn, rider pushback, IDOR spoofing defense, duplicate webhook deliveries, IST midnight boundaries, Groq-to-Gemini `429` failover, and arithmetic boundary edge cases (`round_half_up` / `ROUND_HALF_UP` semantics).
 
 ### Milestone Progression Table
 
@@ -53,7 +53,7 @@ When starting the project, running the evaluation suite immediately failed on al
 ### Issue 0.3: Silent Tool Failures & Unseeded PostgreSQL Database
 - **Symptom:** Agent replied to valid order queries with: *"I'm currently experiencing a brief technical issue that's preventing me from pulling the trip details."*
 - **Root Cause:** 
-  1. The Postgres database was empty because CSVs (`data/trips.csv`, `data/riders.csv`, `data/payouts_ledger.csv`) had not been imported.
+  1. The Postgres database was empty because CSVs (`data/trips.csv`, `data/riders.csv`, `data/payout_lines.csv`) had not been imported.
   2. Generic exception handling in tools masked missing database records as unexpected system failures, confusing the LLM into thinking the database was offline.
 - **Resolution:** Developed `app/db/seed.py` to automatically seed Postgres on startup if tables are empty, and refactored tool return values to explicitly state `"No record found for trip ID ..."` so the LLM could explain the issue to the rider accurately.
 
@@ -267,12 +267,12 @@ Running `python evals/run.py http://localhost:8000` against the finalized system
 
 | Responsibility | Handled By | Rationale |
 |---|---|---|
-| **Fare & Surge Calculations** | **Python Code (`tools.py`)** | Eliminates LLM math hallucinations; guarantees 100% formula compliance. |
-| **₹200 Auto-Pay & Once-Per-Day Limit** | **Python Code (`payout_lock`)** | Financial controls must be hardcoded invariants, not LLM judgment calls. |
-| **7-Day Dispute Expiration** | **Python Code (`tools.py`)** | Strict business policy enforcement; prevents hallucinated policy exceptions. |
-| **Retry & Chaos Resilience** | **Python Code (`services.py`)** | Exponential backoff handles 5xx sandbox chaos transparently. |
-| **Natural Language Understanding** | **LLM (`qwen/qwen3.8-27b`)** | Interprets Hinglish slang, multiple intents, and conversational context. |
-| **Investigation Planning** | **LLM ReAct Loop** | Autonomously determines which tools to call and in what sequence. |
-| **Polite & Empathetic Explanation** | **LLM Persona** | Explains fare calculations, order IDs, and status with professional clarity. |
+| **Fare & Surge Calculations** | **Python Code ([calculator.py](../app/agent/calculator.py))** | Eliminates LLM math hallucinations; guarantees deterministic `round_half_up` (`ROUND_HALF_UP` semantics) compliance across all 3,314 trips and 3,222 `data/payout_lines.csv` rows. |
+| **₹200 Auto-Pay & Once-Per-Day Limit** | **Python Code ([settlement.py](../app/agent/settlement.py))** | Financial controls (`<= ₹200` ceiling, `1` auto-payout/rider/IST-day, PostgreSQL `pg_advisory_xact_lock`) are enforced as non-bypassable DB/code invariants. |
+| **7-Day Dispute Expiration** | **Python Code ([calculator.py](../app/agent/calculator.py))** | Strict business policy enforcement; prevents hallucinated policy exceptions across IST midnight boundaries. |
+| **Retry & Multi-Provider Failover** | **Python Code ([services.py](../app/agent/services.py), [core.py](../app/agent/core.py))** | Exponential backoff handles PaySwift 5xx chaos, and `.with_fallbacks(...)` handles automatic Groq-to-Gemini `429` failover transparently. |
+| **Natural Language Understanding** | **LLM Fallback Chain (`Groq` $\rightarrow$ `Gemini`)** | Interprets Hinglish slang, multiple intents, and conversational context across single and multi-turn threads. |
+| **Investigation Planning** | **LangGraph Tool-Calling Agent** | Determines which read/audit tools (`audit_day`, `inspect_trip`, `check_payout_history`, etc.) to invoke while never controlling payout amounts. |
+| **Polite & Empathetic Explanation** | **LLM Persona** | Explains fare calculations, order IDs, and Ops escalation status with professional clarity. |
 
 This hybrid architecture ensures that **creative linguistic capability is handled by the model**, while **financial accuracy, concurrency safety, and business rules remain strictly deterministic**.

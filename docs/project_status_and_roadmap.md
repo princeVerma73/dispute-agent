@@ -1,7 +1,8 @@
 # DisputeAgent — System Status, Architecture & Production Roadmap
 
 > **Last Updated:** 2026-12-12  
-> **Verified Baseline:** `106/106` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation scenarios passing
+> **Verified Baseline:** `106/106` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation scenarios passing (`data/conversations.json`)  
+> **Benchmark Dataset Scale:** `40` riders · `3,314` trips (`222` metre-to-km anomalies, `10` duplicate `trip_id` rows) · `3,222` payout ledger lines
 
 ---
 
@@ -39,11 +40,11 @@ flowchart LR
 | **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`), recursion limit & fallback escalation | [core.py](../app/agent/core.py), [tools.py](../app/agent/tools.py), [prompts.py](../app/agent/prompts.py) | Verified |
 | **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA-1 PaySwift `Idempotency-Key`, Ops approve/reject chat sync | [settlement.py](../app/agent/settlement.py), [ops_actions.py](../app/agent/ops_actions.py) | Verified |
 | **Standalone PaySwift Service** | Standalone HTTP server (`POST /v1/payouts`, `GET /v1/payouts`, `GET /health`) + `start_payswift_background()` single-container daemon fallback inside FastAPI `lifespan` | [payswift/main.py](../payswift/main.py), [payswift/Dockerfile](../payswift/Dockerfile), [services.py](../app/agent/services.py) | Verified |
-| **Database Models & Auto-Seed** | `Rider.email` & `ConversationMessage.thread_id` with non-destructive `ALTER TABLE` safeguards in `init_db()`, plus auto-seeded dataset | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
+| **Database Models & Auto-Seed** | `Rider.email` & `ConversationMessage.thread_id` with non-destructive `ALTER TABLE` safeguards in `init_db()`, plus auto-seeded benchmark dataset (`40` riders, `3,314` trips with `222` metre anomalies & `10` duplicate `trip_id` rows, `3,222` payout lines) | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
 | **Multi-Thread SSE Streaming** | `POST /api/chat/stream` with anti-buffering headers (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), live `TraceStep` stage events, progressive token streaming, and `?thread_id=` isolation | [main.py](../app/main.py) | Verified |
 | **Two-Tier Read Cache** | Optional `REDIS_URL` with automatic bounded `InMemoryTTLCache` (512 keys) fallback, `X-Cache: HIT/MISS`, write-through invalidation on chat/Ops/reset/seed, `/api/status` telemetry | [cache.py](../app/cache.py) | Verified |
 | **Enterprise Light-Mode UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` workspace: **Admin Case Manager** (3-column layout, Math Breakdown, Audit Trail, Clickable Data Sources) + **Rider Portal** (Rider login, `+ New Dispute Thread`, optimistic bubbles, live typing indicator, SSE streaming, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
-| **Automated Tests & Evals** | `106/106` pytest passing + `24/24` single-turn & multi-turn live HTTP evals passing | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [cases.json](../evals/cases.json), [multi_turn_cases.json](../evals/multi_turn_cases.json) | Verified |
+| **Automated Tests & Evals** | `106/106` pytest passing + `24/24` single-turn & multi-turn live HTTP evals passing (pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, Groq-to-Gemini `429` failover) | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [conversations.json](../data/conversations.json) | Verified |
 
 ---
 

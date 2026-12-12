@@ -1006,7 +1006,7 @@
         <div id="login-error" class="inline-error"></div>
 
         <form id="rider-login-form" style="display: flex; gap: 8px; margin-bottom: 14px;">
-          <input type="text" id="login-identifier" class="input-field" placeholder="e.g. R001, amit.sharma@ridermail.in, or +919810112201" required>
+          <input type="text" id="login-identifier" class="input-field" placeholder="e.g. R001, r001@rider.local, or +919800000001" required>
           <button type="submit" class="btn btn-primary" id="login-submit-btn">Sign In</button>
         </form>
 
@@ -1061,8 +1061,8 @@
           <div style="display: flex; align-items: center; gap: 8px;">
             <label for="clock-mode" style="font-size: 12px; color: var(--text-muted);">Clock:</label>
             <select id="clock-mode" class="select-field" style="width: auto; padding: 4px 8px; font-size: 12px;">
+              <option value="replay" selected>Dataset Replay (2026-09-22)</option>
               <option value="live">Live Clock (Today)</option>
-              <option value="replay">Dataset Replay (2026-09-22)</option>
             </select>
           </div>
         </div>
@@ -1070,10 +1070,10 @@
         <div class="chat-thread" id="chat-thread"></div>
 
         <div class="chips-bar">
-          <button type="button" class="chip-btn" data-text="Kal ka ₹150 surge nahi mila">Kal ka ₹150 surge nahi mila</button>
-          <button type="button" class="chip-btn" data-text="14 trips ka ₹300 incentive pending hai">14 trips ka ₹300 incentive pending hai</button>
-          <button type="button" class="chip-btn" data-text="8 Dec ko ₹10 penalty do baar kat gayi">8 Dec ko ₹10 penalty do baar kat gayi</button>
-          <button type="button" class="chip-btn" data-text="2026-09-21 ka trip T2001 ka paisa nahi aaya">2026-09-21 ka trip T2001 ka paisa nahi aaya</button>
+          <button type="button" class="chip-btn" data-text="Bhai order T926334 ka surge nahi mila, 20 tarikh wala">R003 · T926334 surge (₹25)</button>
+          <button type="button" class="chip-btn" data-text="20 ko surge nahi mila aur 21 ko penalty do baar kata">R027 · Surge + 2x penalty (₹15 + ₹10 Ops)</button>
+          <button type="button" class="chip-btn" data-text="19 sept ke 5 orders ka paisa hi nahi aaya!! jaldi karo">R016 · 5 unpaid orders (₹425 Ops)</button>
+          <button type="button" class="chip-btn" data-text="kal ka payout kam aaya hai. 12 se zyada order kiye the maine">R005 · Daily incentive (₹150)</button>
         </div>
 
         <form class="chat-composer" id="chat-form">

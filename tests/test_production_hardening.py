@@ -114,7 +114,9 @@ def test_init_db_adds_missing_email_column_and_seeds_email():
     try:
         r1 = db.query(Rider).filter(Rider.rider_id == "R001").first()
         assert r1 is not None
-        assert r1.email == "amit.sharma@ridermail.in"
+        assert r1.name == "Ravi Kumar"
+        assert r1.email == "r001@rider.local"
+        assert r1.phone == "+919800000001"
     finally:
         db.close()
 
@@ -126,12 +128,13 @@ def test_rider_login_history_and_admin_chat_sync(payswift_server):
     # 1. Demo rider selector
     riders_resp = client.get("/api/riders")
     assert riders_resp.status_code == 200
-    assert any(r["rider_id"] == "R001" for r in riders_resp.json())
+    assert len(riders_resp.json()) == 40
+    assert any(r["rider_id"] == "R001" and r["name"] == "Ravi Kumar" for r in riders_resp.json())
 
-    # 2. Login via ID, email, and phone
+    # 2. Login via ID, derived email, and derived phone
     assert client.post("/api/riders/login", json={"identifier": "r1"}).status_code == 200
-    assert client.post("/api/riders/login", json={"identifier": "amit.sharma@ridermail.in"}).json()["rider_id"] == "R001"
-    assert client.post("/api/riders/login", json={"identifier": "9810112201"}).json()["rider_id"] == "R001"
+    assert client.post("/api/riders/login", json={"identifier": "r001@rider.local"}).json()["rider_id"] == "R001"
+    assert client.post("/api/riders/login", json={"identifier": "9800000001"}).json()["rider_id"] == "R001"
     assert client.post("/api/riders/login", json={"identifier": "nonexistent@x.com"}).status_code == 404
 
     # 3. Create a pending Ops ticket and approve it -> should persist status update in rider chat history

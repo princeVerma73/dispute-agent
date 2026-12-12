@@ -231,23 +231,17 @@ def _build_in_process_react_llm():
 
 
 def _load_cases(suite: str) -> List[Dict[str, Any]]:
-    cases_file = os.path.join(ROOT_DIR, "evals", "cases.json")
-    fallback_file = os.path.join(ROOT_DIR, "data", "conversations.json")
-    single_file = cases_file if os.path.exists(cases_file) else fallback_file
-    multi_file = os.path.join(ROOT_DIR, "evals", "multi_turn_cases.json")
+    conv_file = os.path.join(ROOT_DIR, "data", "conversations.json")
     cases: List[Dict[str, Any]] = []
 
-    if suite in ("all", "single") and os.path.exists(single_file):
-        with open(single_file, "r", encoding="utf-8") as f:
+    if os.path.exists(conv_file):
+        with open(conv_file, "r", encoding="utf-8") as f:
             for item in json.load(f):
-                item.setdefault("suite", "single-turn")
-                cases.append(item)
-
-    if suite in ("all", "multi") and os.path.exists(multi_file):
-        with open(multi_file, "r", encoding="utf-8") as f:
-            for item in json.load(f):
-                item.setdefault("suite", "multi-turn")
-                cases.append(item)
+                rider_turns = [t for t in item.get("turns", []) if t.get("from") == "rider"]
+                inferred_suite = "multi-turn" if len(rider_turns) > 1 else "single-turn"
+                item.setdefault("suite", inferred_suite)
+                if suite == "all" or (suite == "single" and inferred_suite == "single-turn") or (suite == "multi" and inferred_suite == "multi-turn"):
+                    cases.append(item)
 
     return cases
 

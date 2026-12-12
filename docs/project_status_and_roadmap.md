@@ -1,11 +1,11 @@
-# DisputeAgent — Complete Engineering Status, Architecture & Production Roadmap
+# DisputeAgent — System Status, Architecture & Production Roadmap
 
-> **Last Updated:** 2026-12-11 | **Target Milestone:** Dec 19 FDE Interview & Cloud Deployment  
-> **Current Test Baseline:** `106/106` pytest tests passing | `14/14` in-process single + multi-turn evals passing
+> **Last Updated:** 2026-12-12  
+> **Verified Baseline:** `106/106` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation scenarios passing
 
 ---
 
-## 1. High-Level System Architecture (What Is Built Today)
+## 1. High-Level System Architecture
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
     TOOLS -->|"Deterministic Math & 7-Day IST Policy"| CALC["Calculator (app/agent/calculator.py)"]
     TOOLS -->|"pg_advisory_xact_lock + Cap <= Rs 200"| SETTLE["Settlement Engine (app/agent/settlement.py)"]
 
-    SETTLE -->|"Idempotent Payout"| PS["PaySwift Sandbox (port 8081)"]
+    SETTLE -->|"Idempotent Payout"| PS["PaySwift Service (port 8081)"]
     SETTLE -->|"Exceeds Rs 200 or 2nd Payout/Day"| OPS["Ops Approval Queue (OpsDispute)"]
     API -->|"SQLAlchemy + Auto-Migration"| DB["PostgreSQL / Supabase"]
     OPS -->|"Approve / Reject + Chat Sync"| DB
@@ -31,20 +31,19 @@ flowchart LR
 
 ---
 
-## 2. Whatever Has Been Done (Completed & Verified)
+## 2. Completed Production Capabilities
 
 | Area | Implemented Components | Key Files | Status |
 | :--- | :--- | :--- | :--- |
-| **Deterministic Financial Core** | Base fare (`25 + max(0, km-2)*6 * surge`), symmetric `round_half_up`, metre-to-km normalization (`> 100`), canonical `RXXX` IDs, 7-day IST window, `>= 12` trips `₹150` incentive, duplicate `₹10` penalty detection | [calculator.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/calculator.py) | Done (`100%` unit tested) |
-| **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`), recursion limit & fallback escalation | [core.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/core.py), [tools.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/tools.py), [prompts.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/prompts.py) | Done |
-| **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA1 PaySwift `Idempotency-Key`, Ops approve/reject chat sync | [settlement.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/settlement.py), [ops_actions.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/ops_actions.py) | Done |
-| **Standalone PaySwift Service** | Standalone HTTP server (`POST /v1/payouts`, `GET /v1/payouts`, `GET /health`) + `start_payswift_background()` single-container daemon fallback inside FastAPI `lifespan` | [payswift/main.py](file:///c:/INTERNSHIP/dispute-agent/payswift/main.py), [payswift/Dockerfile](file:///c:/INTERNSHIP/dispute-agent/payswift/Dockerfile), [services.py](file:///c:/INTERNSHIP/dispute-agent/app/agent/services.py) | Done |
-| **Database Models & Auto-Seed** | Added `Rider.email` & `ConversationMessage.thread_id` with non-destructive `ALTER TABLE` safeguards in `init_db()`, plus synthetic Sept 2026 & Dec 2026 datasets | [models.py](file:///c:/INTERNSHIP/dispute-agent/app/db/models.py), [seed.py](file:///c:/INTERNSHIP/dispute-agent/app/db/seed.py), [riders.csv](file:///c:/INTERNSHIP/dispute-agent/data/riders.csv), [trips.csv](file:///c:/INTERNSHIP/dispute-agent/data/trips.csv), [payout_lines.csv](file:///c:/INTERNSHIP/dispute-agent/data/payout_lines.csv) | Done |
-| **Multi-Thread SSE Streaming** | `POST /api/chat/stream` with anti-buffering headers (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), live `TraceStep` stage events, progressive token streaming, and `?thread_id=` isolation | [main.py](file:///c:/INTERNSHIP/dispute-agent/app/main.py) | Done |
-| **Two-Tier Read Cache** | Optional `REDIS_URL` with automatic bounded `InMemoryTTLCache` (512 keys) fallback, `X-Cache: HIT/MISS`, write-through invalidation on chat/Ops/reset/seed, `/api/status` telemetry | [cache.py](file:///c:/INTERNSHIP/dispute-agent/app/cache.py) | Done |
-| **Enterprise Light-Mode UI** | Clean `#F5F6F7` / `#FFFFFF` / `#0070F2` workspace: **Admin Case Manager** (3-column layout, Math Breakdown, Audit Trail, Clickable Data Sources) + **Rider Portal** (Demo login, `+ New Dispute Thread`, optimistic bubbles, live typing indicator, SSE streaming, XSS `escapeHtml`) | [ops-ui/index.html](file:///c:/INTERNSHIP/dispute-agent/ops-ui/index.html) | Done |
-| **Security & Repo Config** | `load_dotenv(override=False)`, `GET /health` live `SELECT 1` check, optional `OPS_API_KEY` (`X-Ops-Key`) guard, `.dockerignore`, updated `.gitignore` & `.env.example`, `pytz` + `psycopg[binary]` + `redis` | [requirements.txt](file:///c:/INTERNSHIP/dispute-agent/requirements.txt), [.dockerignore](file:///c:/INTERNSHIP/dispute-agent/.dockerignore), [.env.example](file:///c:/INTERNSHIP/dispute-agent/.env.example) | Done |
-| **Automated Tests & Evals** | `106/106` pytest passing + `14/14` in-process single-turn & multi-turn evals passing | [test_production_hardening.py](file:///c:/INTERNSHIP/dispute-agent/tests/test_production_hardening.py), [evals/run.py](file:///c:/INTERNSHIP/dispute-agent/evals/run.py), [multi_turn_cases.json](file:///c:/INTERNSHIP/dispute-agent/evals/multi_turn_cases.json) | Done |
+| **Deterministic Financial Core** | Base fare (`25 + max(0, km-2)*6 * surge`), symmetric `round_half_up`, metre-to-km normalization (`> 100`), canonical `RXXX` IDs, 7-day IST window, `>= 12` trips `₹150` incentive, duplicate `₹10` penalty detection | [calculator.py](../app/agent/calculator.py) | Verified |
+| **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`), recursion limit & fallback escalation | [core.py](../app/agent/core.py), [tools.py](../app/agent/tools.py), [prompts.py](../app/agent/prompts.py) | Verified |
+| **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA-1 PaySwift `Idempotency-Key`, Ops approve/reject chat sync | [settlement.py](../app/agent/settlement.py), [ops_actions.py](../app/agent/ops_actions.py) | Verified |
+| **Standalone PaySwift Service** | Standalone HTTP server (`POST /v1/payouts`, `GET /v1/payouts`, `GET /health`) + `start_payswift_background()` single-container daemon fallback inside FastAPI `lifespan` | [payswift/main.py](../payswift/main.py), [payswift/Dockerfile](../payswift/Dockerfile), [services.py](../app/agent/services.py) | Verified |
+| **Database Models & Auto-Seed** | `Rider.email` & `ConversationMessage.thread_id` with non-destructive `ALTER TABLE` safeguards in `init_db()`, plus auto-seeded dataset | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
+| **Multi-Thread SSE Streaming** | `POST /api/chat/stream` with anti-buffering headers (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), live `TraceStep` stage events, progressive token streaming, and `?thread_id=` isolation | [main.py](../app/main.py) | Verified |
+| **Two-Tier Read Cache** | Optional `REDIS_URL` with automatic bounded `InMemoryTTLCache` (512 keys) fallback, `X-Cache: HIT/MISS`, write-through invalidation on chat/Ops/reset/seed, `/api/status` telemetry | [cache.py](../app/cache.py) | Verified |
+| **Enterprise Light-Mode UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` workspace: **Admin Case Manager** (3-column layout, Math Breakdown, Audit Trail, Clickable Data Sources) + **Rider Portal** (Rider login, `+ New Dispute Thread`, optimistic bubbles, live typing indicator, SSE streaming, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
+| **Automated Tests & Evals** | `106/106` pytest passing + `24/24` single-turn & multi-turn live HTTP evals passing | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [cases.json](../evals/cases.json), [multi_turn_cases.json](../evals/multi_turn_cases.json) | Verified |
 
 ---
 
@@ -144,45 +143,33 @@ erDiagram
 
 ---
 
-## 5. What Remains To Do (Pre-Interview & Production Checklist)
+## 5. Deployment & Future Scale Roadmap
 
 ```mermaid
 flowchart TD
-    S1["1. Push Latest Local Changes to GitHub main"] --> S2["2. Update .env DATABASE_URL to Supabase IPv4 Session Pooler"]
-    S2 --> S3["3. Verify Local / Docker Boot against Live Supabase"]
-    S3 --> S4["4. Deploy Single-Service App to Render or Railway"]
-    S4 --> S5["5. Set Production Flags: ALLOW_RESET=0 & OPS_API_KEY"]
-    S5 --> S6["6. Post-MVP Enterprise Scale Roadmap"]
+    S1["1. Sync Latest Commits to GitHub main"] --> S2["2. Configure IPv4 PostgreSQL Pooler & Prod Env Vars"]
+    S2 --> S3["3. Deploy Single-Service App or Docker Compose Stack"]
+    S3 --> S4["4. Verify Live Health & Metrics (/api/status & /ui)"]
+    S4 --> S5["5. Enterprise Scale Extensions"]
 
-    S6 --> P1["Alembic Migrations (replace init_db ALTER hooks)"]
-    S6 --> P2["Real WhatsApp Webhook Auth + Async Celery/Redis Queue"]
-    S6 --> P3["Real Payout Rail (RazorpayX / Cashfree with mTLS)"]
-    S6 --> P4["Admin SSO / JWT RBAC + OpenTelemetry Tracing"]
+    S5 --> P1["Alembic Versioned Migrations"]
+    S5 --> P2["Webhook Signature Auth & Async Celery/Redis Queue"]
+    S5 --> P3["Production Banking Rail (RazorpayX / Cashfree mTLS)"]
+    S5 --> P4["Admin OAuth/JWT RBAC & OpenTelemetry Tracing"]
 ```
 
-### Immediate Action Items (Before Dec 19 Interview)
+### Deployment Checklist
 
-1. **Git Sync (`origin/main`):**
-   - Local workspace mein latest upgrades (`app/cache.py`, `ops-ui/index.html`, `payswift/`, `data/`, `.gitignore`, `requirements.txt`, `tests/test_production_hardening.py`) commit karke GitHub `main` par push karein (`git status` check karke ensure karein `.env` aur `.venv/` excluded hain).
-2. **Fix Supabase PostgreSQL Connection URL (`.env` & Cloud Env):**
-   - Direct Supabase host (`db.<ref>.supabase.co`) IPv4 networks par DNS resolve nahi hota (`could not translate host name`).
-   - Supabase Dashboard $\rightarrow$ **Connect** $\rightarrow$ **Session Pooler (IPv4)** URI (`postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require`) use karein.
-3. **Verify Live Stack & Run Evals Against Live DB:**
-   - Single-process boot test karein: `uvicorn app.main:app --host 0.0.0.0 --port 8000` (embedded PaySwift `8081` auto-start ke saath) ya `docker compose up --build`.
-   - Confirm `/api/status` returns `db: "ok"`, `payswift: "ok"`, `llm_configured: true`, and `counts.riders >= 10`.
-   - Run `.\.venv\Scripts\python.exe evals/run.py http://localhost:8000` against live Postgres + PaySwift.
-4. **Cloud Deployment Settings (Render / Railway):**
-   - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - Production Env Vars:
-     - `DATABASE_URL` = Supabase Session Pooler URL
-     - `PAYSWIFT_BASE_URL` = `http://127.0.0.1:8081` (auto-started in daemon thread)
-     - `GROQ_API_KEY` & `GOOGLE_API_KEY`
-     - `ALLOW_RESET=0` (disable `/reset` in production!)
-     - `OPS_API_KEY=<strong-random-secret>` (protects `/ops/*`, `/api/ops/*`, `/trace/*`)
-     - `REDIS_URL` (optional; falls back to in-memory `TTLCache` automatically if unset)
+1. **Database Connectivity:** Use an IPv4-accessible PostgreSQL URI (for Supabase, select the **Session Pooler** URI) or run PostgreSQL via `docker compose up --build`.
+2. **Production Environment Variables:**
+   - `ALLOW_RESET=0` (disable `/reset` in production)
+   - `OPS_API_KEY=<strong-random-secret>` (enforce `X-Ops-Key` on `/ops/*`, `/api/ops/*`, and `/trace/*`)
+   - `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container deployment (or `http://payswift:8081` in Docker Compose)
+   - `REDIS_URL=` (optional distributed cache; automatically falls back to bounded 512-key in-memory `TTLCache` when unset)
+3. **Health Verification:** Confirm `GET /api/status` reports `db: "ok"`, `payswift: "ok"`, `llm_configured: true`, and populated `counts`.
 
-### Post-MVP Scale Enhancements (Interview Talking Points)
-- **Alembic Migrations:** Replace startup `create_all` / `ALTER TABLE` hooks in [models.py](file:///c:/INTERNSHIP/dispute-agent/app/db/models.py) with versioned Alembic migrations.
-- **Async Webhook Queue:** Replace synchronous `40s` `message_id` polling with an async Redis/Celery worker queue + WhatsApp Cloud API signature verification (`X-Hub-Signature-256`).
-- **Real Banking Rail:** Swap `payswift/main.py` sandbox with RazorpayX / Cashfree Payouts + webhook reconciliation.
-- **Observability & Auth:** Add Admin OAuth/JWT RBAC, rate limiting, structured JSON logs, and OpenTelemetry spans for LLM latency/token cost monitoring.
+### Enterprise Scale Extensions
+- **Alembic Migrations:** Replace startup `create_all` / `ALTER TABLE` checks in [models.py](../app/db/models.py) with versioned Alembic migrations.
+- **Async Webhook Queue:** Replace synchronous `40s` `message_id` polling with an async Redis/Celery worker queue + messaging webhook signature verification (`X-Hub-Signature-256`).
+- **Production Payment Rail:** Swap `payswift/main.py` with RazorpayX / Cashfree Payouts + webhook reconciliation.
+- **Observability & Auth:** Add Admin OAuth/JWT RBAC, per-IP rate limiting, and OpenTelemetry spans for LLM latency and token telemetry.

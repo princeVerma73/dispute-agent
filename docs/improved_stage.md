@@ -1,6 +1,8 @@
-# DisputeAgent: Engineering Evolution (0 to 24 Test Cases)
+# DisputeAgent: Engineering Evolution (0 to 24 Scenarios)
 
-This document provides a comprehensive technical retrospective of the development, debugging, and systematic optimization of the **DisputeAgent**. It details every major failure, architectural dilemma, and edge-case bug encountered, explaining step-by-step how the system evolved from a failing baseline (**0/24**) to full production readiness (**24/24 - 100% Pass Rate**).
+> **Note:** This retrospective logs the early engineering milestones from baseline failure to 24/24 evaluation stability. For the current production architecture (request-scoped `settle_owed`, PostgreSQL advisory locks, SSE streaming, Two-Tier Redis/In-Memory Cache, and the Enterprise Operations Workspace), see [README.md](../README.md) and [project_status_and_roadmap.md](./project_status_and_roadmap.md).
+
+This document provides a comprehensive technical retrospective of the development, debugging, and systematic optimization of **DisputeAgent**. It details major failures, architectural tradeoffs, and edge-case bugs resolved while hardening the system from a failing baseline (**0/24**) to full reliability (**24/24 - 100% Pass Rate**).
 
 ---
 

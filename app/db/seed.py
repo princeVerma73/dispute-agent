@@ -11,25 +11,20 @@ logger = logging.getLogger(__name__)
 
 
 def seed_database():
-    # Initialize database tables if they do not exist
     init_db()
     db = SessionLocal()
 
-    # Skip seeding if data is already present
     if db.query(Rider).first():
         print("Database already seeded. Skipping.")
         db.close()
         return
 
-    # Locate data directory path
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     data_dir = os.path.join(base_dir, "data")
 
-    # 1. Seed Riders
     riders_path = os.path.join(data_dir, "riders.csv")
     if os.path.exists(riders_path):
         df_riders = pd.read_csv(riders_path)
-        # Normalise rider IDs to canonical form (R007, R019, etc.)
         df_riders["rider_id"] = df_riders["rider_id"].apply(
             lambda x: normalize_rider_id(str(x))
         )
@@ -57,12 +52,9 @@ def seed_database():
                 city=str(row.get("city", ""))
             ))
 
-    # 2. Seed Trips
     trips_path = os.path.join(data_dir, "trips.csv")
     if os.path.exists(trips_path):
         df_trips = pd.read_csv(trips_path)
-
-        # Normalise rider IDs
         df_trips["rider_id"] = df_trips["rider_id"].apply(
             lambda x: normalize_rider_id(str(x))
         )
@@ -93,18 +85,15 @@ def seed_database():
             db.merge(Trip(
                 trip_id=str(row.get("trip_id")),
                 rider_id=str(row.get("rider_id")),
-                date=ist_day,                # store the IST calendar date
-                distance_km_raw=raw_dist,    # unconverted raw distance from CSV
+                date=ist_day,
+                distance_km_raw=raw_dist,
                 status=status,
-                surge_multiplier=surge,      # store surge so calculator can use it
+                surge_multiplier=surge,
             ))
 
-    # 3. Seed Payout Lines
     payout_path = os.path.join(data_dir, "payout_lines.csv")
     if os.path.exists(payout_path):
         df_payout = pd.read_csv(payout_path)
-
-        # Normalise rider IDs
         df_payout["rider_id"] = df_payout["rider_id"].apply(
             lambda x: normalize_rider_id(str(x))
         )
@@ -122,7 +111,6 @@ def seed_database():
                 date=date_val
             ))
 
-    # Commit all seeded records and close session
     db.commit()
     db.close()
     app_cache.clear()

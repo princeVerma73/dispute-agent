@@ -22,7 +22,6 @@ class PaySwiftRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/v1/payouts":
-            # Check injected failures
             if self.server.failure_count > 0:
                 self.server.failure_count -= 1
                 self.send_response(503)
@@ -36,14 +35,12 @@ class PaySwiftRequestHandler(BaseHTTPRequestHandler):
             body = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
             idempotency_key = self.headers.get("Idempotency-Key", "")
 
-            # Record request
             self.server.requests.append({
                 "body": body,
                 "headers": dict(self.headers),
                 "idempotency_key": idempotency_key,
             })
 
-            # Check Idempotency-Key cache
             if idempotency_key and idempotency_key in self.server.idempotency_records:
                 cached = self.server.idempotency_records[idempotency_key]
                 self.send_response(200)

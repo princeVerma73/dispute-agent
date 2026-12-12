@@ -177,7 +177,6 @@ def settle(
             "message": "No eligible discrepancies found within the dispute window. Result: NOTHING_OWED."
         }
 
-    # Dedup findings by key
     unique_findings_map = {f.key: f for f in findings}
     unique_findings = list(unique_findings_map.values())
     total_amount = sum(f.amount for f in unique_findings)
@@ -200,7 +199,6 @@ def settle(
                 {"lock_key": f"settle:{rider_id}"}
             )
 
-        # Group findings by day
         findings_by_day: Dict[str, List[Finding]] = defaultdict(list)
         for f in unique_findings:
             day = _get_finding_day(f, db, today_ist)
@@ -219,7 +217,6 @@ def settle(
                 day_messages.append(f"{day}: NOTHING_OWED")
                 continue
 
-            # 1. Check existing settlements for this day's finding keys
             existing_rows = db.query(Settlement).filter(
                 Settlement.key.in_([f.key for f in day_f_list])
             ).all()
@@ -325,7 +322,6 @@ def settle(
                     day_messages.append(f"{day}: FAILED. The payment could not be completed; the case was sent to the ops team.")
                     day_results.append({"day": day, "result": "FAILED", "amount": day_total, "ref": op_id})
             else:
-                # Queue for Ops approval
                 op_id = new_dispute_id()
                 keys_summary = ", ".join(sorted(f.key for f in actionable_findings))
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Any
+from typing import Any, List
 
 from langchain_core.tools import tool
 
@@ -30,7 +30,6 @@ from app.agent.calculator import (
     IST_OFFSET,
     normalize_rider_id,
     normalize_distance,
-    expected_fare,
     is_disputable,
     resolve_date,
     audit_trip,
@@ -62,7 +61,6 @@ class RequestContext:
             raise TypeError("received_at must be a datetime or ISO string")
 
         self.message_id = message_id
-        # IST calendar date string (YYYY-MM-DD)
         self.today_ist = self.received_at.astimezone(IST_OFFSET).strftime("%Y-%m-%d")
 
 
@@ -93,7 +91,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 record_trace(rider_id, "tool_call", "inspect_trip", {"trip_id": clean_trip_id}, res)
                 return res
 
-            # Fetch ledger lines for this trip
             ledger_lines = db.query(PayoutLine).filter(
                 PayoutLine.trip_id == clean_trip_id,
                 PayoutLine.rider_id == rider_id
@@ -112,7 +109,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             in_window = is_disputable(trip.date, today_ist)
             window_status = "Inside 7-day dispute window (Eligible)" if in_window else "Outside 7-day dispute window (Expired)"
 
-            # Settlement status check
             settlement = db.query(Settlement).filter(
                 Settlement.key.in_([f"trip:{clean_trip_id}", f"penalty:{clean_trip_id}"])
             ).first()
@@ -170,7 +166,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
 
             day_audit = calc_audit_day(target_date, today_ist, trips, ledger)
 
-            # Check settlement status for each finding
             finding_keys = [f.key for f in day_audit.all_findings]
             settlements = db.query(Settlement).filter(Settlement.key.in_(finding_keys)).all() if finding_keys else []
             settlements_map = {s.key: s.status for s in settlements}
@@ -251,7 +246,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
         try:
             findings: List[Finding] = []
 
-            # 1. Audit Day findings if day provided
             if day.strip():
                 target_date = resolve_date(day, today_ist)
                 if target_date:
@@ -270,9 +264,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                     d_audit = calc_audit_day(target_date, today_ist, trips, ledger)
                     findings.extend(d_audit.all_findings)
 
-            # 2. Audit Trip findings if trip_ids provided
             if trip_ids.strip():
-                # Extract all trip ID tokens
                 tids = re.findall(r"\b(T[A-Z0-9_]+)\b", trip_ids.upper())
                 for tid in tids:
                     # Account ownership check (Rule 2)
@@ -297,7 +289,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                     if audit_res.finding:
                         findings.append(audit_res.finding)
 
-            # Dedup findings by key
             unique_findings = list({f.key: f for f in findings}.values())
 
             # Rule 8: If no findings, output explicit NOTHING_OWED
@@ -327,7 +318,6 @@ def build_tools(ctx: RequestContext) -> List[Any]:
         clean_trip_id = trip_id.strip().upper() if trip_id else None
         db = SessionLocal()
         try:
-            # If trip_id provided, verify ownership
             if clean_trip_id:
                 t = db.query(Trip).filter(
                     Trip.trip_id == clean_trip_id,
@@ -335,6 +325,25 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 ).first()
                 if not t:
                     clean_trip_id = None
+
+            # Ops-queue guard: do not create a redundant escalation when an approval payout is already pending
+            pending_approval = db.query(OpsDispute).filter(
+                OpsDispute.rider_id == rider_id,
+                OpsDispute.type == "approval",
+                OpsDispute.status.in_(["PENDING", "pending"]),
+            ).order_by(OpsDispute.id.desc()).first()
+            if pending_approval:
+                amt_info = (
+                    f" (₹{int(round(pending_approval.amount))})"
+                    if pending_approval.amount is not None
+                    else ""
+                )
+                res = (
+                    f"A disputed payout{amt_info} is already queued in the Operations approval queue "
+                    f"for review (ID: {pending_approval.dispute_id}). No separate escalation was created."
+                )
+                record_trace(rider_id, "tool_call", "escalate_to_ops", {"reason": reason, "trip_id": clean_trip_id}, res)
+                return res
 
             # Rule 9: Do not duplicate open escalations for the same rider, trip, reason
             trip_filter = OpsDispute.trip_id.is_(None) if clean_trip_id is None else (OpsDispute.trip_id == clean_trip_id)

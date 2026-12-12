@@ -1,13 +1,13 @@
 """evals/run.py — DisputeAgent evaluation suite (HTTP or --in-process).
 
-Grades both single-turn (`data/conversations.json`) and held-out multi-turn
-(`evals/multi_turn_cases.json`) rider dispute scenarios.
+Grades both single-turn and multi-turn rider dispute scenarios from `data/conversations.json`.
 """
 
 import argparse
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -69,7 +69,6 @@ def _build_in_process_react_llm():
             run_manager: Any = None,
             **kwargs: Any,
         ) -> ChatResult:
-            # Find the latest HumanMessage index
             last_human_idx = -1
             for idx, m in enumerate(messages):
                 if isinstance(m, HumanMessage):
@@ -321,7 +320,6 @@ def run_evals_http(base_url: str, suite: str = "all") -> bool:
     base_url = base_url.rstrip("/")
     payswift_url = os.environ.get("PAYSWIFT_BASE_URL", "http://localhost:8081").rstrip("/")
     if "payswift" in payswift_url:
-        import socket
         try:
             socket.gethostbyname("payswift")
         except socket.gaierror:
@@ -396,7 +394,6 @@ def run_evals_in_process(suite: str = "all", force_mock_llm: bool = False) -> bo
 
     from fastapi.testclient import TestClient
     import app.main as app_main
-    from app.agent import core as agent_core
     from app.db.seed import seed_database
     from app.db.session import Base, engine
     from tests.fake_payswift import FakePaySwift

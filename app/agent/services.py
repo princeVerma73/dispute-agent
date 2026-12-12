@@ -1,6 +1,8 @@
 import os
 import json
 import logging
+import socket
+import time
 import urllib.request
 import urllib.error
 from datetime import datetime
@@ -12,25 +14,25 @@ logger = logging.getLogger(__name__)
 
 IST = pytz.timezone("Asia/Kolkata")
 
+
 def get_payswift_url() -> str:
     """Returns the base URL for the PaySwift service."""
     # Inside docker: http://payswift:8081. Local host: http://localhost:8081
     url = os.environ.get("PAYSWIFT_BASE_URL") or "http://localhost:8081"
     # If host running locally and cannot resolve 'payswift', fallback to localhost
     if "payswift" in url:
-        import socket
         try:
             socket.gethostbyname("payswift")
         except socket.gaierror:
             url = url.replace("payswift", "localhost")
     return url.rstrip("/")
 
+
 def utc_to_ist_date(utc_str: str) -> str:
     """Converts an ISO timestamp or date string to YYYY-MM-DD in IST."""
     if not utc_str:
         return ""
     try:
-        # Normalize trailing Z to +00:00
         clean_str = utc_str.replace("Z", "+00:00")
         dt = datetime.fromisoformat(clean_str)
         if dt.tzinfo is None:
@@ -41,6 +43,7 @@ def utc_to_ist_date(utc_str: str) -> str:
         # Fallback to first 10 characters if format is YYYY-MM-DD
         return str(utc_str)[:10]
 
+
 def record_trace(rider_id: str, step_type: str, name: str, input_data=None, output_data=None):
     """
     Records an execution step in the trace_steps table.
@@ -49,11 +52,9 @@ def record_trace(rider_id: str, step_type: str, name: str, input_data=None, outp
     db = SessionLocal()
     try:
         now_iso = datetime.now(IST).isoformat()
-        
-        # Serialize input/output to JSON if needed
         input_str = json.dumps(input_data) if input_data is not None and not isinstance(input_data, str) else (input_data if isinstance(input_data, str) else None)
         output_str = json.dumps(output_data) if output_data is not None and not isinstance(output_data, str) else (output_data if isinstance(output_data, str) else None)
-        
+
         step = TraceStep(
             rider_id=rider_id,
             at=now_iso,
@@ -69,6 +70,7 @@ def record_trace(rider_id: str, step_type: str, name: str, input_data=None, outp
     finally:
         db.close()
 
+
 def call_payswift_payout(
     rider_id: str,
     amount: int,
@@ -80,7 +82,6 @@ def call_payswift_payout(
     Executes a payout transaction via the PaySwift sandbox POST /v1/payouts endpoint.
     Includes automatic retry for transient 5xx/429 errors and deterministic idempotency key support.
     """
-    import time
     base_url = get_payswift_url()
     url = f"{base_url}/v1/payouts"
     payload = {
@@ -93,8 +94,7 @@ def call_payswift_payout(
         "Content-Type": "application/json",
         "Idempotency-Key": idempotency_key
     }
-    
-    last_err = None
+
     for attempt in range(max_retries):
         try:
             req = urllib.request.Request(url, data=data, headers=headers, method="POST")
@@ -103,7 +103,6 @@ def call_payswift_payout(
                 logger.info(f"PaySwift payout successful for {rider_id}: {resp_data}")
                 return resp_data
         except urllib.error.HTTPError as e:
-            last_err = e
             if e.code in (500, 502, 503, 504, 429) and attempt < max_retries - 1:
                 logger.warning(f"PaySwift {e.code} error, retrying in {(attempt + 1) * 0.5}s...")
                 time.sleep((attempt + 1) * 0.5)
@@ -112,12 +111,12 @@ def call_payswift_payout(
             logger.error(f"PaySwift HTTP error {e.code}: {error_body}")
             raise RuntimeError(f"PaySwift failed with code {e.code}: {error_body}")
         except Exception as e:
-            last_err = e
             if attempt < max_retries - 1:
                 time.sleep((attempt + 1) * 0.5)
                 continue
             logger.error(f"PaySwift connection error: {e}")
             raise RuntimeError(f"Could not connect to PaySwift: {str(e)}")
+
 
 def get_payswift_payouts(rider_id: str = None) -> list:
     """Fetches list of payouts from PaySwift sandbox."""
@@ -133,3 +132,4 @@ def get_payswift_payouts(rider_id: str = None) -> list:
     except Exception as e:
         logger.warning(f"Could not fetch payouts from PaySwift: {e}")
         return []
+

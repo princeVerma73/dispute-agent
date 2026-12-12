@@ -18,7 +18,6 @@ Hermetic testing (SQLite, FakePaySwift, synthetic data):
 
 import inspect
 import threading
-from datetime import datetime, timezone
 import pytest
 
 from app.db.session import SessionLocal
@@ -84,7 +83,6 @@ def test_exact_autopay_amount_equals_finding(payswift_server):
     assert payswift_server.payouts[0]["amount"] == 18
     assert payswift_server.payouts[0]["rider_id"] == "R001"
 
-    # Verify Settlement record
     db = SessionLocal()
     s_row = db.query(Settlement).filter(Settlement.key == "trip:T001").first()
     assert s_row is not None
@@ -305,12 +303,10 @@ def test_payswift_outage_failed_escalated_retryable(payswift_server, monkeypatch
     assert "FAILED" in res
 
     db = SessionLocal()
-    # Check settlement row is marked failed
     s_row = db.query(Settlement).filter(Settlement.key == "trip:T001").first()
     assert s_row is not None
     assert s_row.status == "failed"
 
-    # Check ops escalation created
     esc = db.query(OpsDispute).filter(OpsDispute.rider_id == "R001", OpsDispute.type == "escalation").first()
     assert esc is not None
     assert esc.status == "PENDING"
@@ -387,7 +383,6 @@ def test_ops_reject_makes_item_claimable_again(payswift_server):
     dispute_id = ops.dispute_id
     db.close()
 
-    # Ops rejects dispute
     rej_res = reject(dispute_id)
     assert rej_res["status"] == "rejected"
 
@@ -396,7 +391,6 @@ def test_ops_reject_makes_item_claimable_again(payswift_server):
     assert s_row.status == "rejected"
     db.close()
 
-    # Claim again
     res2 = settle_tool.invoke({"trip_ids": "T001"})
     assert "QUEUED" in res2
 
@@ -429,7 +423,6 @@ def test_ops_approve_is_idempotent_double_call_pays_once(payswift_server):
     dispute_id = ops.dispute_id
     db.close()
 
-    # First approve call
     app_res1 = approve(dispute_id)
     assert app_res1["status"] == "approved"
     assert len(payswift_server.payouts) == 1

@@ -73,6 +73,7 @@ class Settlement(Base):
     paid_on = Column(String, nullable=True)  # IST day string (YYYY-MM-DD)
     created_at = Column(String, nullable=False)
 
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:

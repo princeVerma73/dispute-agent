@@ -11,7 +11,6 @@ import os
 import re
 import json
 import time
-import queue
 import inspect
 import threading
 import secrets
@@ -82,7 +81,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="DisputeAgent API", lifespan=lifespan)
 
-# Mount Ops Dashboard UI if directory exists
 ui_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ops-ui")
 if os.path.exists(ui_dir):
     app.mount("/ui", StaticFiles(directory=ui_dir, html=True), name="ui")
@@ -498,7 +496,6 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
             grp["reason"] = f"Instant PaySwift payout ({', '.join(grp['keys'])})"
             tickets.append(grp)
 
-        # Build thread index from messages
         threads_map: Dict[str, Dict[str, Any]] = {}
         all_messages = []
         for idx, m in enumerate(raw_msgs):
@@ -545,7 +542,6 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
                 raw_title = str(msg_obj["text"] or "").strip()
                 entry["title"] = (raw_title[:42] + "...") if len(raw_title) > 42 else raw_title
 
-        # Link each thread to the most relevant ticket status
         for entry in threads_map.values():
             if not entry["title"]:
                 entry["title"] = "Dispute Thread"
@@ -571,7 +567,6 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
         threads = list(threads_map.values())
         threads.reverse()
 
-        req_thread = _normalize_thread_id(thread_id) if thread_id else None
         filtered_messages = (
             [m for m in all_messages if m["thread_id"] == req_thread]
             if req_thread

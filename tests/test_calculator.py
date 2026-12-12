@@ -20,8 +20,6 @@ from app.agent.calculator import (
     resolve_date,
     audit_trip,
     audit_day,
-    Finding,
-    DayAudit,
     TripAudit,
 )
 

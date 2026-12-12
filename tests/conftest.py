@@ -14,7 +14,7 @@ import pytest
 _TEST_DB_PATH = os.path.join(tempfile.gettempdir(), "test_dispute_agent_stage2.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 
-from app.db.session import engine, Base, SessionLocal
+from app.db.session import engine, Base
 from tests.fake_payswift import FakePaySwift
 
 

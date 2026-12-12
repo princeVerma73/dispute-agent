@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import logging
 from functools import lru_cache
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any, Optional, List
 
 from langgraph.prebuilt import create_react_agent
@@ -20,7 +20,7 @@ from app.agent.calculator import normalize_rider_id, DISPUTE_WINDOW_DAYS
 from app.agent.services import record_trace
 from app.agent.settlement import create_escalation
 from app.db.session import SessionLocal
-from app.db.models import Rider, ConversationMessage, OpsDispute
+from app.db.models import Rider, ConversationMessage
 
 logger = logging.getLogger(__name__)
 
@@ -166,11 +166,9 @@ def process_dispute_message(
         record_trace(fallback_rider_id, "decision", "invalid_rider", {"raw_id": rider_id}, "Escalated to Ops")
         return "Aapka rider account verify nahi ho paya. Humne yeh case manual review ke liye Operations team ko forward kar diya hai."
 
-    # 2. Construct verified RequestContext and tools
     ctx = RequestContext(clean_rider_id, received_at=received_at, message_id=message_id)
     tools = build_tools(ctx)
 
-    # 3. Dynamic system prompt based on rider and IST dispute window
     today_d = date.fromisoformat(ctx.today_ist)
     window_start_d = today_d - timedelta(days=DISPUTE_WINDOW_DAYS - 1)
     prompt = build_system_prompt(clean_rider_id, ctx.today_ist, window_start_d.isoformat())
@@ -178,14 +176,12 @@ def process_dispute_message(
     # 4. Resolve active LLM (parameter takes precedence for tests)
     active_llm = llm if llm is not None else get_llm()
 
-    # 5. Compile request-scoped LangGraph ReAct agent
     agent_executor = create_react_agent(
         model=active_llm,
         tools=tools,
         prompt=prompt
     )
 
-    # 6. Build messages with multi-turn history excluding current message_id
     history = get_recent_history(clean_rider_id, current_message_id=message_id, limit=4, thread_id=thread_id)
     messages: List[Any] = []
     for role, text in history:

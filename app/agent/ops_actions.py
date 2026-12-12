@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone, timedelta
-from typing import Dict, Any
+from typing import Any, Dict, Optional
 
 from app.db.session import SessionLocal
 from app.db.models import OpsDispute, Settlement, ConversationMessage
@@ -70,7 +70,6 @@ def approve(dispute_id: str) -> Dict[str, Any]:
         amount = int(round(dispute.amount or 0))
         idempotency_key = f"ops-approve-{dispute_id}"
 
-        # Call PaySwift
         resp = call_payswift_payout(
             rider_id=dispute.rider_id,
             amount=amount,
@@ -83,7 +82,6 @@ def approve(dispute_id: str) -> Dict[str, Any]:
 
         dispute.status = "APPROVED"
 
-        # Update matching settlement rows to 'paid'
         matching_settlements = db.query(Settlement).filter(
             Settlement.ref == dispute_id
         ).all()

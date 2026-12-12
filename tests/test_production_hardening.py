@@ -16,7 +16,7 @@ from sqlalchemy import inspect, text
 from app.db.models import Rider, OpsDispute, Settlement, init_db
 from app.db.seed import seed_database
 from app.db.session import SessionLocal, engine
-from app.agent.ops_actions import approve as ops_approve, reject as ops_reject
+from app.agent.ops_actions import approve as ops_approve
 from app.cache import app_cache, load_policy_text
 from app.main import app
 from payswift.main import PaySwiftHandler, _PaySwiftState

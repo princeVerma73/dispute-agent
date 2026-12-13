@@ -12,11 +12,12 @@ Delivery riders frequently lose trust and daily earnings due to opaque surge cal
 
 | Dimension | Implemented Guarantees & Verified Benchmarks |
 | :--- | :--- |
-| **Automated Verification** | **108/108** unit & integration tests passing (`pytest`) + **24/24 (100%)** single-turn and multi-turn live LLM evaluation scenarios (`evals/run.py` against [data/conversations.json](data/conversations.json)), covering multi-turn pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, and automatic `Groq` $\rightarrow$ `Gemini` `429` failover. |
+| **Automated Verification** | **111** unit & integration tests passing (`pytest`, plus **1** PostgreSQL advisory-lock concurrency test in [test_concurrency_postgres.py](tests/test_concurrency_postgres.py) run when `TEST_POSTGRES_URL` is set) and a **24**-scenario single-turn and multi-turn live LLM evaluation suite (`evals/run.py` against [data/conversations.json](data/conversations.json)) covering multi-turn pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, and automatic `Groq` $\rightarrow$ `Gemini` `429` failover. |
 | **Benchmark Dataset Scale** | **40** riders (`data/riders.csv`), **3,314** trips (`data/trips.csv`, including **222** metre-to-km anomalies where `distance_km > 100` and **10** duplicate `trip_id` rows), **3,222** payout ledger lines (`data/payout_lines.csv`), and **24** end-to-end conversations (`data/conversations.json`). |
-| **Financial Precision & Guardrails** | Deterministic symmetric half-up rounding (`round_half_up` / `ROUND_HALF_UP` semantics in [calculator.py](app/agent/calculator.py)) with zero LLM-controlled payout amounts, `<= ₹200` auto-settlement ceiling, `1` auto-payout per rider per IST day rate cap, Ops-queue duplicate escalation guard, and strict 7-calendar-day IST eligibility window. |
-| **Concurrency & Idempotency** | Zero duplicate disbursements via PostgreSQL `pg_advisory_xact_lock`, unique incoming `message_id` claim locks, unique `Settlement.key` reservations, and deterministic SHA-1 PaySwift `Idempotency-Key` headers. |
-| **Latency & Caching** | Real-time SSE token streaming (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), batched `1,000`-row bulk seeding ([seed.py](app/db/seed.py)), `Groq -> Gemini` model fallback chain, and Two-Tier Read Caching (`Redis` with bounded 512-key in-memory `TTLCache` fallback, `15s`/`60s`/`300s` TTLs, and write-through invalidation). |
+| **Financial Precision & Guardrails** | Deterministic symmetric half-up rounding (`round_half_up` / `ROUND_HALF_UP` semantics in [calculator.py](app/agent/calculator.py)) with zero LLM-controlled payout amounts, database-backed [PolicyConfig](app/db/models.py) thresholds (`<= ₹200` auto-settlement ceiling, `1` auto-payout per rider per IST day cap, `7`-day IST window, `12`-order incentive threshold) managed dynamically via [policy.py](app/services/policy.py) and `PATCH /api/ops/policy`, plus an Ops-queue duplicate escalation guard. |
+| **Authentication & Tenant Isolation** | Server-side `RequestContext` rider scoping paired with HS256 JWT Bearer tokens (`POST /api/auth/login` via [auth.py](app/auth.py)), cross-rider IDOR blocking (`403`), disabled `@rider.local` demo login when `DEMO_AUTH_BYPASS=0`, and `X-Ops-Key` protection across `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*`. |
+| **Concurrency & Idempotency** | Zero duplicate disbursements via PostgreSQL `pg_advisory_xact_lock` (verified by concurrent `asyncio.gather` tests in [test_concurrency_postgres.py](tests/test_concurrency_postgres.py)), unique incoming `message_id` claim locks, unique `Settlement.key` reservations, and deterministic SHA-1 PaySwift `Idempotency-Key` headers. |
+| **Latency & Caching** | Real-time SSE token streaming (`Cache-Control: no-cache`, `X-Accel-Buffering: no`) via [streaming.py](app/services/streaming.py), batched `1,000`-row bulk seeding ([seed.py](app/db/seed.py)), `Groq -> Gemini` model fallback chain, and distributed Two-Tier Read Caching ([cache.py](app/cache.py)): disables per-worker local `TTLCache` writes when `REDIS_URL` is configured and publishes invalidations via Redis Pub/Sub (`dispute_cache:invalidate`), falling back automatically to bounded 512-key in-memory `TTLCache`. |
 | **Auditability & Governance** | Immutable per-turn `TraceStep` execution logs (`_FailoverTracker` + `/api/ops/metrics` latency/failover telemetry), structured payout citations (`source_table`, `calculation`, `policy_ref`, `ledger_status`), `OpsDispute` human-in-the-loop approval queue (`payout_ref` & `admin_note`), and real-time rider chat sync. |
 
 ---
@@ -25,11 +26,12 @@ Delivery riders frequently lose trust and daily earnings due to opaque surge cal
 
 | Capability | Initial Baseline | Current Production System |
 | :--- | :--- | :--- |
-| **End-to-End Eval & Test Reliability** | `0/24 (0%)` failing due to decommissioned model calls, LangGraph signature mismatches, and unseeded tables. | **`108/108`** automated `pytest` tests passing + **`24/24 (100%)`** live HTTP single & multi-turn eval scenarios (`data/conversations.json`: pushback, IDOR spoofing defense, webhook retries, IST boundaries, `429` failover). |
+| **End-to-End Eval & Test Reliability** | `0/24 (0%)` failing due to decommissioned model calls, LangGraph signature mismatches, and unseeded tables. | **`111`** automated `pytest` unit/integration tests passing (+ **`1`** PostgreSQL advisory-lock concurrency test gated on `TEST_POSTGRES_URL`) + **`24`** single & multi-turn eval scenarios (`data/conversations.json`: pushback, IDOR spoofing defense, webhook retries, IST boundaries, `429` failover). |
+| **Application Structure & Auth** | Single monolithic `app/main.py` (`~1,300` lines), hardcoded policy thresholds, and open unauthenticated rider endpoints. | Modular FastAPI layout ([chat.py](app/routers/chat.py), [ops.py](app/routers/ops.py), [demo.py](app/routers/demo.py), [streaming.py](app/services/streaming.py), [policy.py](app/services/policy.py), [auth.py](app/auth.py)) with `PolicyConfig` DB overrides (`PATCH /api/ops/policy`) and HS256 JWT Bearer auth (`DEMO_AUTH_BYPASS` toggleable). |
 | **Money Movement & Calculation** | LLM-generated plain-text payout promises and model-supplied amounts vulnerable to arithmetic drift and pushback. | **Server-side deterministic engine** ([calculator.py](app/agent/calculator.py), [settlement.py](app/agent/settlement.py)): zero LLM `amount`/`rider_id` inputs, `round_half_up` (`ROUND_HALF_UP` semantics), metre-to-km normalization (`> 100` across 222 rows), duplicate `trip_id` dedupe, 7-day IST window, `<= ₹200` auto-pay & 1/day caps. |
 | **Concurrency & Idempotency** | Parallel tool calls bypassed daily caps; duplicate webhook retries triggered double payouts; sandbox key collisions. | **PostgreSQL `pg_advisory_xact_lock`**, atomic `message_id` claim locks, unique `Settlement.key` reservations, and deterministic SHA-1 PaySwift `Idempotency-Key` headers. |
 | **LLM Availability & Fault Tolerance** | Single-model dependency prone to `400/404` deprecations and `429` daily quota lockouts. | **Multi-provider `.with_fallbacks(...)` chain** (`Groq` $\rightarrow$ `Gemini` automatic `429` failover) + pre-LLM rider validation and graceful Ops escalation on double-failure. |
-| **Response Latency & Caching** | Synchronous full-turn blocking with repeated uncached DB queries. | **Real-time SSE streaming** (`POST /api/chat/stream` with anti-buffering headers) + **Two-Tier Read Cache** (`Redis` / 512-key `TTLCache`, `X-Cache: HIT/MISS`, write-through invalidation). |
+| **Response Latency & Caching** | Synchronous full-turn blocking with repeated uncached DB queries. | **Real-time SSE streaming** (`POST /api/chat/stream` with anti-buffering headers via [streaming.py](app/services/streaming.py)) + **Two-Tier Read Cache** (`Redis` with Pub/Sub `dispute_cache:invalidate` and disabled local writes when `REDIS_URL` is set, else 512-key `TTLCache`, `X-Cache: HIT/MISS`). |
 | **Operations & Rider Experience** | Raw API endpoints with basic static queue viewer and no persistent rider portal. | **Dispute Resolution Agent Console** ([ops-ui/index.html](ops-ui/index.html)): **Admin Case Manager** (Live Observability KPI Strip via `/api/ops/metrics`, 3-column worklist, searchable top-20 table previews, `Reset Demo`) + **Rider Portal** (multi-thread chat, auto-switching preset chips, dismissible resolution banner, PaySwift receipt citations, strict script mirroring). |
 | **Deployment Readiness** | Missing payment rail service, hardcoded Compose values, and manual table seeding. | **Standalone `payswift/` service + embedded daemon fallback**, non-destructive `init_db()` schema upgrades, batched `1,000`-row bulk CSV auto-seeding with partial-seed recovery, and parameterized `docker-compose.yml`. |
 
@@ -41,22 +43,23 @@ Delivery riders frequently lose trust and daily earnings due to opaque surge cal
 
 ```mermaid
 flowchart LR
-    RP["Rider Portal (/ui)"] -->|"POST /api/chat/stream (SSE)"| API["FastAPI Service (app/main.py)"]
-    OP["Admin Case Manager (/ui)"] -->|"GET /api/ops/* & POST approve/reject"| API
+    RP["Rider Portal (/ui)"] -->|"POST /api/chat/stream (Bearer JWT / SSE)"| API["FastAPI Entrypoint (app/main.py) -> Routers (chat / ops / demo)"]
+    OP["Admin Case Manager (/ui)"] -->|"GET /api/ops/*, PATCH /api/ops/policy, approve/reject"| API
 
-    API -->|"Read Cache (15s / 60s / 300s)"| CACHE["TwoTierCache (app/cache.py)"]
-    CACHE -->|"Primary (REDIS_URL)"| REDIS["Redis"]
-    CACHE -->|"Fallback (512-key TTLCache)"| MEM["In-Memory Cache"]
+    API -->|"Read Cache (15s / 60s / 120s / 300s)"| CACHE["TwoTierCache (app/cache.py)"]
+    CACHE -->|"Distributed Mode (REDIS_URL + Pub/Sub)"| REDIS["Redis"]
+    CACHE -->|"Single-Node Fallback (512-key TTLCache)"| MEM["In-Memory Cache"]
 
+    API -->|"Policy Thresholds & Auth"| POL["Policy & Auth (policy.py / auth.py)"]
     API -->|"Pre-LLM Validation & ReAct Loop"| AG["LangGraph Agent (app/agent/core.py)"]
     AG -->|"Fallback Chain"| LLM["Groq (gpt-oss-120b / 20b) -> Gemini 2.5 Flash"]
     AG -->|"Request-Scoped Tools (No amount arg)"| TOOLS["Tools (app/agent/tools.py)"]
 
-    TOOLS -->|"Deterministic Audit & 7-Day IST Policy"| CALC["Calculator (app/agent/calculator.py)"]
-    TOOLS -->|"pg_advisory_xact_lock + Rs 200 Cap"| SETTLE["Settlement Engine (app/agent/settlement.py)"]
+    TOOLS -->|"Deterministic Audit & Dynamic Policy"| CALC["Calculator (app/agent/calculator.py)"]
+    TOOLS -->|"pg_advisory_xact_lock + Dynamic Cap"| SETTLE["Settlement Engine (app/agent/settlement.py)"]
 
     SETTLE -->|"Idempotent Payout"| PS["PaySwift Rail (port 8081)"]
-    SETTLE -->|"Exceeds Rs 200 or 2nd Payout/Day"| OPS["Ops Approval Queue"]
+    SETTLE -->|"Exceeds Cap or Daily Limit"| OPS["Ops Approval Queue"]
     API -->|"SQLAlchemy + Auto-Migration"| DB["PostgreSQL / Supabase"]
     OPS -->|"Approve / Reject + Chat Sync"| DB
 ```
@@ -105,16 +108,16 @@ sequenceDiagram
 | **`RequestContext` IDOR Lock** | Receives no `rider_id` tool argument; explains only verified account details to the rider. | [tools.py](app/agent/tools.py) binds every tool call to a server-verified `RequestContext` after pre-LLM validation (`normalize_rider_id`), blocking cross-rider snooping or spoofing. |
 | **`resolve_date` & 7-Day Window** | Interprets Hinglish/English date phrases (*"kal"*, *"20 wala"*, ISO dates) and selects `audit_day` / `inspect_trip`. | [calculator.py](app/agent/calculator.py) converts UTC timestamps to IST (`UTC+5:30`), resolves dates relative to `received_at`, and strictly rejects trips older than 7 calendar days. |
 | **`ROUND_HALF_UP` Ledger Math** | Never computes rupee amounts or selects payout totals; summarizes audited tool outputs clearly. | [calculator.py](app/agent/calculator.py) enforces `(25 + max(0, km - 2) * 6) * surge` via symmetric `round_half_up` (`ROUND_HALF_UP` semantics), `> 100` metre-to-km normalization, and duplicate `₹10` penalty detection. |
-| **`₹200` / `1/day` Payout Caps** | Invokes `settle_owed(day, trip_ids)` once per dispute and reports `PAID` vs. `QUEUED` accurately. | [settlement.py](app/agent/settlement.py) recomputes owed amounts server-side (`settle_owed` accepts zero `amount` parameters), auto-paying `<= ₹200` once per IST day and routing larger/second claims to `OpsDispute`. |
-| **`pg_advisory_xact_lock` Idempotency** | Handles multi-turn follow-ups without manually tracking payment retries or webhook duplicates. | [main.py](app/main.py) & [settlement.py](app/agent/settlement.py) enforce `message_id` claim locks, PostgreSQL advisory transaction locks, unique `Settlement.key` reservations, and SHA-1 PaySwift `Idempotency-Key` headers. |
+| **`₹200` / `1/day` Payout Caps** | Invokes `settle_owed(day, trip_ids)` once per dispute and reports `PAID` vs. `QUEUED` accurately. | [settlement.py](app/agent/settlement.py) reads live `PolicyConfig` caps via `get_active_policy()` and recomputes owed amounts server-side (`settle_owed` accepts zero `amount` parameters), auto-paying `<= cap` up to the daily IST limit and routing larger/subsequent claims to `OpsDispute`. |
+| **`pg_advisory_xact_lock` Idempotency** | Handles multi-turn follow-ups without manually tracking payment retries or webhook duplicates. | [streaming.py](app/services/streaming.py) & [settlement.py](app/agent/settlement.py) enforce `message_id` claim locks, PostgreSQL advisory transaction locks, unique `Settlement.key` reservations, and SHA-1 PaySwift `Idempotency-Key` headers. |
 
-> **Supporting Subsystems:** Read caching for `GET /api/riders` (`60s`), `GET /api/riders/{rider_id}/history` (`15s`), and `load_policy_text()` for `docs/policy.md` (`300s`) runs via [cache.py](app/cache.py) with `X-Cache: HIT/MISS` headers and write-through invalidation.
+> **Supporting Subsystems:** Read caching for `GET /api/riders` (`60s`), `GET /api/riders/{rider_id}/history` (`15s`), active `PolicyConfig` (`120s`), and `load_policy_text()` (`300s`) runs via [cache.py](app/cache.py) with `X-Cache: HIT/MISS` headers and write-through invalidation (including Redis Pub/Sub `dispute_cache:invalidate` broadcasts when `REDIS_URL` is configured).
 
 ---
 
 ## Quick Demo Test Accounts
 
-Use the **Rider Portal (`/ui`)** with the default **Dataset Replay (`2026-09-22`)** clock (or derived logins `<rider_id>@rider.local`) to exercise each policy path:
+Use the **Rider Portal (`/ui`)** with the default **Dataset Replay (`2026-09-22`)** clock (when `DEMO_AUTH_BYPASS=1`, quick-select pills and derived `<rider_id>@rider.local` logins work out of the box; set `DEMO_AUTH_BYPASS=0` in production to enforce HS256 Bearer tokens from `POST /api/auth/login` and disable `@rider.local` login):
 
 | Test Path | Sample Rider ID | Derived Login | Sample Prompt | Expected System Outcome |
 | :--- | :--- | :--- | :--- | :--- |
@@ -165,7 +168,8 @@ Services started:
   - Use an IPv4-reachable PostgreSQL connection string (e.g., Supabase Session Pooler URI) for `DATABASE_URL`.
   - Set `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container auto-start (or point to a dedicated PaySwift/payout service).
   - Set `ALLOW_RESET=0` to disable runtime state resets.
-  - Set `OPS_API_KEY` to protect `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*` endpoints via the `X-Ops-Key` header.
+  - Set `OPS_API_KEY` to protect `/ops/*`, `/api/ops/*` (including `PATCH /api/ops/policy`), `/api/demo/reset`, and `/trace/*` endpoints via the `X-Ops-Key` header.
+  - Set `DEMO_AUTH_BYPASS=0` and a strong `JWT_SECRET` to enforce signed HS256 Bearer tokens on rider chat/history endpoints.
 
 ---
 
@@ -178,19 +182,23 @@ Services started:
 | `GROQ_API_KEY` | At least 1 LLM key | — | Groq API key for primary `openai/gpt-oss-120b` and `20b` models. |
 | `GOOGLE_API_KEY` | At least 1 LLM key | — | Google Gemini API key for `gemini-2.5-flash` fallback. |
 | `LLM_ORDER` | No | `groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash` | Comma-separated `provider:model` fallback priority list. |
-| `REDIS_URL` | No | `""` | Optional Redis connection URL for distributed read caching (falls back to bounded 512-key in-memory `TTLCache`). |
+| `REDIS_URL` | No | `""` | Optional Redis connection URL for distributed read caching; disables local per-worker `TTLCache` writes and uses Pub/Sub invalidation when set. |
 | `OPS_API_KEY` | No (Prod recommended) | `""` | Optional shared secret enforced via `X-Ops-Key` header on `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*`. |
+| `DEMO_AUTH_BYPASS` | No | `1` | Set to `0` in production to require HS256 Bearer JWTs (`POST /api/auth/login`) on rider routes and disable `@rider.local` demo login. |
+| `JWT_SECRET` | When bypass is `0` | `""` | Signing secret for HS256 rider JWT bearer tokens in [auth.py](app/auth.py). |
 | `ALLOW_RESET` | No | `0` | Set to `1` in local/staging test environments to enable `POST /reset` (`POST /api/demo/reset` uses `X-Ops-Key`). |
+| `TEST_POSTGRES_URL` | No | `""` | Optional PostgreSQL URI to enable the `pg_advisory_xact_lock` concurrency integration test in [test_concurrency_postgres.py](tests/test_concurrency_postgres.py). |
 
 ---
 
 ## Verification & Evaluation Suites
 
 ```powershell
-# Run all 108 unit, concurrency, cache, citation, reset, and API hardening tests
+# Run unit, policy, distributed-cache, JWT auth, citation, reset, and API hardening tests
+# (111 pass under SQLite; sets TEST_POSTGRES_URL to also run the Postgres advisory-lock concurrency test)
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Run all 24 single-turn & multi-turn live LLM scenarios in data/conversations.json
+# Run the 24 single-turn & multi-turn live LLM scenarios in data/conversations.json
 # (targets http://localhost:8000 if running, else runs --in-process automatically)
 .\.venv\Scripts\python.exe evals/run.py
 ```

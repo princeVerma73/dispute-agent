@@ -71,16 +71,32 @@ class InMemoryTTLCache:
 
 
 class TwoTierCache:
-    """Read cache using Redis when REDIS_URL is configured and reachable, else InMemoryTTLCache."""
+    """Read cache using Redis when REDIS_URL is configured, else InMemoryTTLCache.
+
+    When REDIS_URL is configured, local per-worker TTLCache writes are disabled and
+    invalidations publish to Redis Pub/Sub so multi-worker deployments stay consistent.
+    """
+
+    INVALIDATION_CHANNEL = "dispute_cache:invalidate"
 
     def __init__(self, maxsize: int = 512):
         self._memory = InMemoryTTLCache(maxsize=maxsize)
         self._lock = threading.RLock()
         self._redis_client: Any = None
         self._backend: str = "memory"
+        self._redis_configured: bool = False
         self._hits: int = 0
         self._misses: int = 0
         self._init_attempted: bool = False
+
+    def reset_backend(self) -> None:
+        """Reset backend state (used by tests when toggling REDIS_URL)."""
+        with self._lock:
+            self._redis_client = None
+            self._backend = "memory"
+            self._redis_configured = False
+            self._init_attempted = False
+            self._memory.clear()
 
     def _ensure_backend(self) -> None:
         if self._init_attempted:
@@ -90,6 +106,7 @@ class TwoTierCache:
                 return
             self._init_attempted = True
             redis_url = (os.environ.get("REDIS_URL") or "").strip()
+            self._redis_configured = bool(redis_url)
             if not redis_url:
                 self._backend = "memory"
                 return
@@ -105,14 +122,25 @@ class TwoTierCache:
                 client.ping()
                 self._redis_client = client
                 self._backend = "redis"
-                logger.info("TwoTierCache initialized with Redis backend.")
+                # Purge any pre-existing per-worker memory keys once Redis distributed mode is active
+                self._memory.clear()
+                logger.info("TwoTierCache initialized with distributed Redis backend.")
             except Exception as e:
-                logger.warning(f"Redis unavailable ({e}); falling back to in-memory TTLCache.")
+                logger.warning(f"Redis unavailable ({e}); local TTLCache writes disabled while REDIS_URL is set.")
                 self._redis_client = None
                 self._backend = "memory"
 
-    def _fallback_to_memory(self, exc: Exception) -> None:
-        logger.warning(f"Redis operation failed ({exc}); switching to in-memory TTLCache.")
+    def _publish_invalidation(self, target: str, is_prefix: bool = False) -> None:
+        if self._redis_client is None:
+            return
+        try:
+            payload = json.dumps({"target": target, "is_prefix": is_prefix})
+            self._redis_client.publish(self.INVALIDATION_CHANNEL, payload)
+        except Exception as e:
+            logger.debug(f"Redis invalidation publish failed ({e})")
+
+    def _handle_redis_error(self, exc: Exception) -> None:
+        logger.warning(f"Redis operation failed ({exc}); skipping local TTLCache writes in distributed mode.")
         with self._lock:
             self._redis_client = None
             self._backend = "memory"
@@ -120,12 +148,13 @@ class TwoTierCache:
     def get_json(self, key: str) -> Optional[Any]:
         self._ensure_backend()
         raw: Optional[str] = None
-        if self._backend == "redis" and self._redis_client is not None:
-            try:
-                raw = self._redis_client.get(key)
-            except Exception as e:
-                self._fallback_to_memory(e)
-                raw = self._memory.get(key)
+        if self._redis_configured:
+            if self._backend == "redis" and self._redis_client is not None:
+                try:
+                    raw = self._redis_client.get(key)
+                except Exception as e:
+                    self._handle_redis_error(e)
+                    raw = None
         else:
             raw = self._memory.get(key)
 
@@ -143,12 +172,13 @@ class TwoTierCache:
     def set_json(self, key: str, value: Any, ttl_seconds: int) -> None:
         self._ensure_backend()
         serialized = json.dumps(value, ensure_ascii=False)
-        if self._backend == "redis" and self._redis_client is not None:
-            try:
-                self._redis_client.setex(key, max(1, int(ttl_seconds)), serialized)
-                return
-            except Exception as e:
-                self._fallback_to_memory(e)
+        if self._redis_configured:
+            if self._backend == "redis" and self._redis_client is not None:
+                try:
+                    self._redis_client.setex(key, max(1, int(ttl_seconds)), serialized)
+                except Exception as e:
+                    self._handle_redis_error(e)
+            return
         self._memory.set(key, serialized, ttl_seconds)
 
     def delete(self, key: str) -> None:
@@ -156,8 +186,9 @@ class TwoTierCache:
         if self._backend == "redis" and self._redis_client is not None:
             try:
                 self._redis_client.delete(key)
+                self._publish_invalidation(key, is_prefix=False)
             except Exception as e:
-                self._fallback_to_memory(e)
+                self._handle_redis_error(e)
         self._memory.delete(key)
 
     def delete_prefix(self, prefix: str) -> None:
@@ -167,8 +198,9 @@ class TwoTierCache:
                 keys = list(self._redis_client.scan_iter(match=f"{prefix}*"))
                 if keys:
                     self._redis_client.delete(*keys)
+                self._publish_invalidation(prefix, is_prefix=True)
             except Exception as e:
-                self._fallback_to_memory(e)
+                self._handle_redis_error(e)
         self._memory.delete_prefix(prefix)
 
     def clear(self) -> None:
@@ -177,7 +209,7 @@ class TwoTierCache:
             try:
                 self.delete_prefix("dispute_cache:")
             except Exception as e:
-                self._fallback_to_memory(e)
+                self._handle_redis_error(e)
         self._memory.clear()
 
     def reset_stats(self) -> None:
@@ -193,19 +225,22 @@ class TwoTierCache:
             backend = self._backend
             hits = self._hits
             misses = self._misses
+            distributed = self._redis_configured
 
         if backend == "redis" and self._redis_client is not None:
             try:
                 keys_count = sum(1 for _ in self._redis_client.scan_iter(match="dispute_cache:*"))
             except Exception as e:
-                self._fallback_to_memory(e)
+                self._handle_redis_error(e)
                 backend = "memory"
-                keys_count = self._memory.keys_count()
+                keys_count = 0
         else:
-            keys_count = self._memory.keys_count()
+            keys_count = 0 if distributed else self._memory.keys_count()
 
         return {
             "backend": backend,
+            "distributed": distributed,
+            "local_cache_writes_disabled": distributed,
             "hits": hits,
             "misses": misses,
             "hit_rate": hit_rate,
@@ -221,6 +256,11 @@ def invalidate_rider_cache(rider_id: str) -> None:
     clean = (rider_id or "").strip().upper()
     if clean:
         app_cache.delete_prefix(f"dispute_cache:rider_history:{clean}:")
+
+
+def invalidate_policy_cache() -> None:
+    """Invalidate the cached active policy configuration."""
+    app_cache.delete("dispute_cache:active_policy")
 
 
 def load_policy_text(policy_path: Optional[str] = None) -> str:

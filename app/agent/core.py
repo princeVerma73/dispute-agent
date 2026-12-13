@@ -20,6 +20,7 @@ from app.agent.tools import RequestContext, build_tools
 from app.agent.calculator import normalize_rider_id, DISPUTE_WINDOW_DAYS
 from app.agent.services import record_trace
 from app.agent.settlement import create_escalation
+from app.services.policy import get_active_policy
 from app.db.session import SessionLocal
 from app.db.models import Rider, ConversationMessage
 
@@ -191,7 +192,9 @@ def process_dispute_message(
     tools = build_tools(ctx)
 
     today_d = date.fromisoformat(ctx.today_ist)
-    window_start_d = today_d - timedelta(days=DISPUTE_WINDOW_DAYS - 1)
+    policy = get_active_policy()
+    window_days = int(policy.get("dispute_window_days", DISPUTE_WINDOW_DAYS))
+    window_start_d = today_d - timedelta(days=window_days - 1)
     prompt = build_system_prompt(clean_rider_id, ctx.today_ist, window_start_d.isoformat())
 
     # 4. Resolve active LLM (parameter takes precedence for tests)

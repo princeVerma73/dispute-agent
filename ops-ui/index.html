@@ -1209,8 +1209,16 @@
 
   <script>
     const STORAGE_RIDER_KEY = 'dispute_agent_rider_id';
+    const STORAGE_RIDER_TOKEN = 'dispute_agent_rider_token';
     const STORAGE_OPS_KEY = 'ops_api_key';
     const STORAGE_DISMISSED_ALERTS = 'dispute_agent_dismissed_alerts';
+
+    function getRiderAuthHeaders(extra = {}) {
+      const headers = { ...extra };
+      const token = localStorage.getItem(STORAGE_RIDER_TOKEN);
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      return headers;
+    }
 
     let currentView = 'ops';
     let opsFilter = 'pending';
@@ -1952,6 +1960,9 @@
         renderedMsgKeys = new Set();
         renderedReceiptKeys = new Set();
         localStorage.setItem(STORAGE_RIDER_KEY, data.rider_id);
+        if (data.access_token) {
+          localStorage.setItem(STORAGE_RIDER_TOKEN, data.access_token);
+        }
         renderRiderProfile();
         await loadRiderHistory(data.rider_id, { incremental: false });
       } catch (err) {
@@ -1983,6 +1994,7 @@
       renderedMsgKeys = new Set();
       renderedReceiptKeys = new Set();
       localStorage.removeItem(STORAGE_RIDER_KEY);
+      localStorage.removeItem(STORAGE_RIDER_TOKEN);
       document.getElementById('chat-thread').innerHTML = '';
       const bannerWrap = document.getElementById('resolution-banner-wrap');
       if (bannerWrap) {
@@ -2036,8 +2048,8 @@
       const incremental = opts.incremental !== false;
       try {
         const url = `/api/riders/${encodeURIComponent(riderId)}/history?thread_id=${encodeURIComponent(activeThreadId)}`;
-        const res = await fetch(url);
-        if (res.status === 404) {
+        const res = await fetch(url, { headers: getRiderAuthHeaders() });
+        if (res.status === 401 || res.status === 404) {
           logoutRider();
           return;
         }
@@ -2050,7 +2062,10 @@
         if (!incremental && serverThreads.length > 0 && !localDraftThreads.some(d => d.thread_id === activeThreadId)) {
           if (!serverThreads.some(t => t.thread_id === activeThreadId)) {
             activeThreadId = serverThreads[0].thread_id;
-            const reRes = await fetch(`/api/riders/${encodeURIComponent(riderId)}/history?thread_id=${encodeURIComponent(activeThreadId)}`);
+            const reRes = await fetch(
+              `/api/riders/${encodeURIComponent(riderId)}/history?thread_id=${encodeURIComponent(activeThreadId)}`,
+              { headers: getRiderAuthHeaders() }
+            );
             if (reRes.ok) {
               const reData = await reRes.json();
               renderRiderThreads(reData.threads || []);
@@ -2348,7 +2363,7 @@
       try {
         const res = await fetch('/api/chat/stream', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getRiderAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             message_id: msgId,
             rider_id: currentRider.rider_id,

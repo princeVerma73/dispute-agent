@@ -14,6 +14,7 @@ import pytest
 _TEST_DB_PATH = os.path.join(tempfile.gettempdir(), "test_dispute_agent_stage2.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 
+from app.cache import app_cache
 from app.db.session import engine, Base
 from tests.fake_payswift import FakePaySwift
 
@@ -28,10 +29,14 @@ def payswift_server():
 
 
 @pytest.fixture(autouse=True)
-def clean_db(payswift_server):
+def clean_db(payswift_server, monkeypatch):
     """Automatically drops and recreates all tables before each test and resets fake server."""
+    monkeypatch.delenv("OPS_API_KEY", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
     payswift_server.reset()
+    app_cache.reset_backend()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
+    app_cache.reset_backend()
     Base.metadata.drop_all(bind=engine)

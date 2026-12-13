@@ -37,6 +37,7 @@ from app.agent.calculator import (
     Finding,
 )
 from app.agent.settlement import settle, execute_settlement, create_escalation
+from app.services.policy import get_active_policy
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,9 @@ def build_tools(ctx: RequestContext) -> List[Any]:
     """
     rider_id = ctx.rider_id
     today_ist = ctx.today_ist
+    policy = get_active_policy()
+    window_days = int(policy.get("dispute_window_days", 7))
+    incentive_min = int(policy.get("daily_incentive_order_threshold", 12))
 
     def _build_finding_citation(
         db,
@@ -92,8 +96,8 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             cnt = int(completed_count or 0)
             return {
                 "key": finding.key,
-                "source_table": f"trips:{day_str} ({cnt}/12 orders)",
-                "calculation": f"{cnt} orders >= 12 threshold -> ₹{float(finding.amount):.2f}",
+                "source_table": f"trips:{day_str} ({cnt}/{incentive_min} orders)",
+                "calculation": f"{cnt} orders >= {incentive_min} threshold -> ₹{float(finding.amount):.2f}",
                 "policy_ref": "Policy §3.1 Daily Incentive",
                 "ledger_status": ledger_status,
             }
@@ -169,8 +173,8 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             finding = summary.finding
 
             # Window check relative to received_at (Rule 7)
-            in_window = is_disputable(trip.date, today_ist)
-            window_status = "Inside 7-day dispute window (Eligible)" if in_window else "Outside 7-day dispute window (Expired)"
+            in_window = is_disputable(trip.date, today_ist, window_days=window_days)
+            window_status = f"Inside {window_days}-day dispute window (Eligible)" if in_window else f"Outside {window_days}-day dispute window (Expired)"
 
             settlement = db.query(Settlement).filter(
                 Settlement.key.in_([f"trip:{clean_trip_id}", f"penalty:{clean_trip_id}"])
@@ -215,8 +219,8 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 record_trace(rider_id, "tool_call", "audit_day", {"date_query": date_query}, res)
                 return res
 
-            in_window = is_disputable(target_date, today_ist)
-            window_status = "Inside 7-day dispute window (Eligible)" if in_window else "Outside 7-day dispute window (Expired)"
+            in_window = is_disputable(target_date, today_ist, window_days=window_days)
+            window_status = f"Inside {window_days}-day dispute window (Eligible)" if in_window else f"Outside {window_days}-day dispute window (Expired)"
 
             trips = db.query(Trip).filter(
                 Trip.rider_id == rider_id,
@@ -227,7 +231,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 PayoutLine.rider_id == rider_id
             ).all()
 
-            day_audit = calc_audit_day(target_date, today_ist, trips, ledger)
+            day_audit = calc_audit_day(target_date, today_ist, trips, ledger, incentive_min=incentive_min)
 
             finding_keys = [f.key for f in day_audit.all_findings]
             settlements = db.query(Settlement).filter(Settlement.key.in_(finding_keys)).all() if finding_keys else []
@@ -242,7 +246,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 f"Audit for Date: {target_date}",
                 f"Window Status: {window_status}",
                 f"Completed Trips: {day_audit.completed_count}",
-                f"Daily Incentive Eligible (>=12 trips): {'Yes' if day_audit.incentive_eligible else 'No'}",
+                f"Daily Incentive Eligible (>={incentive_min} trips): {'Yes' if day_audit.incentive_eligible else 'No'}",
                 f"Daily Incentive Paid: {'Yes' if day_audit.incentive_paid else 'No'}",
             ]
 
@@ -338,8 +342,8 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             if day.strip():
                 target_date = resolve_date(day, today_ist)
                 if target_date:
-                    if not is_disputable(target_date, today_ist):
-                        res = f"Date {target_date} is outside the 7-day dispute window (expired). Per platform policy, expired trips cannot be settled. Result: NOTHING_OWED."
+                    if not is_disputable(target_date, today_ist, window_days=window_days):
+                        res = f"Date {target_date} is outside the {window_days}-day dispute window (expired). Per platform policy, expired trips cannot be settled. Result: NOTHING_OWED."
                         record_trace(rider_id, "tool_call", "settle_owed", {"day": day, "trip_ids": trip_ids}, res)
                         return res
 
@@ -350,7 +354,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                     ledger = db.query(PayoutLine).filter(
                         PayoutLine.rider_id == rider_id
                     ).all()
-                    d_audit = calc_audit_day(target_date, today_ist, trips, ledger)
+                    d_audit = calc_audit_day(target_date, today_ist, trips, ledger, incentive_min=incentive_min)
                     findings.extend(d_audit.all_findings)
 
             if trip_ids.strip():
@@ -366,7 +370,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                         continue
 
                     # Window check (Rule 7)
-                    if not is_disputable(trip.date, today_ist):
+                    if not is_disputable(trip.date, today_ist, window_days=window_days):
                         continue
 
                     t_lines = db.query(PayoutLine).filter(

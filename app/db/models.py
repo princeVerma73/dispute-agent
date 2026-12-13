@@ -76,6 +76,16 @@ class Settlement(Base):
     created_at = Column(String, nullable=False)
 
 
+class PolicyConfig(Base):
+    __tablename__ = "policy_configs"
+    id = Column(Integer, primary_key=True, default=1)
+    auto_payout_cap_inr = Column(Float, nullable=False, default=200.0)
+    max_auto_payouts_per_ist_day = Column(Integer, nullable=False, default=1)
+    dispute_window_days = Column(Integer, nullable=False, default=7)
+    daily_incentive_order_threshold = Column(Integer, nullable=False, default=12)
+    updated_at = Column(String, nullable=True)
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
@@ -95,3 +105,13 @@ def init_db():
                 conn.execute(text("ALTER TABLE ops_disputes ADD COLUMN payout_ref VARCHAR"))
             if "admin_note" not in ops_cols:
                 conn.execute(text("ALTER TABLE ops_disputes ADD COLUMN admin_note TEXT"))
+        if "policy_configs" in table_names:
+            count_row = conn.execute(text("SELECT COUNT(*) FROM policy_configs")).scalar()
+            if not count_row:
+                conn.execute(
+                    text(
+                        "INSERT INTO policy_configs "
+                        "(id, auto_payout_cap_inr, max_auto_payouts_per_ist_day, dispute_window_days, daily_incentive_order_threshold) "
+                        "VALUES (1, 200.0, 1, 7, 12)"
+                    )
+                )

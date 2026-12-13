@@ -565,3 +565,148 @@ def test_demo_reset_endpoint_clears_runtime_and_preserves_base_dataset(monkeypat
         assert db.query(PayoutLine).count() > 1000
     finally:
         db.close()
+
+
+def test_policy_config_endpoint_and_dynamic_cap(monkeypatch):
+    from app.agent.calculator import Finding
+    import app.agent.settlement as settlement_mod
+
+    seed_database()
+    client = TestClient(app)
+    monkeypatch.setenv("OPS_API_KEY", "policy-secret")
+
+    get_resp = client.get("/api/ops/policy", headers={"X-Ops-Key": "policy-secret"})
+    assert get_resp.status_code == 200
+    assert get_resp.json()["auto_payout_cap_inr"] == 200.0
+
+    # Missing or invalid X-Ops-Key rejected
+    assert client.patch("/api/ops/policy", json={"auto_payout_cap_inr": 100.0}).status_code == 401
+
+    patch_resp = client.patch(
+        "/api/ops/policy",
+        json={"auto_payout_cap_inr": 100.0},
+        headers={"X-Ops-Key": "policy-secret"},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["auto_payout_cap_inr"] == 100.0
+
+    # Dynamic cap (₹100) queues ₹150 finding for Ops approval instead of auto-paying
+    monkeypatch.setattr(settlement_mod, "record_trace", lambda *a, **kw: None)
+    result = settlement_mod.settle(
+        "R003",
+        [Finding(key="trip:T_CAP_TEST", trip_id="T_CAP_TEST", kind="underpaid", amount=150, description="Cap test", date="2026-09-22")],
+        "2026-09-22",
+    )
+    assert result["result"] == "QUEUED"
+
+    # Restore default cap
+    restore_resp = client.patch(
+        "/api/ops/policy",
+        json={"auto_payout_cap_inr": 200.0},
+        headers={"X-Ops-Key": "policy-secret"},
+    )
+    assert restore_resp.status_code == 200
+    assert restore_resp.json()["auto_payout_cap_inr"] == 200.0
+
+
+def test_distributed_redis_cache_disables_local_memory_and_publishes(monkeypatch):
+    import sys
+    import types
+    from app.cache import TwoTierCache
+
+    class FakeRedis:
+        def __init__(self):
+            self.store = {}
+            self.published = []
+
+        def ping(self):
+            return True
+
+        def get(self, key):
+            return self.store.get(key)
+
+        def setex(self, key, ttl, value):
+            self.store[key] = value
+
+        def delete(self, *keys):
+            for k in keys:
+                self.store.pop(k, None)
+
+        def scan_iter(self, match="*"):
+            prefix = match.rstrip("*")
+            return [k for k in list(self.store.keys()) if k.startswith(prefix)]
+
+        def publish(self, channel, message):
+            self.published.append((channel, message))
+            return 1
+
+    fake_redis = FakeRedis()
+    fake_redis_mod = types.ModuleType("redis")
+    fake_redis_mod.from_url = lambda *a, **kw: fake_redis
+    monkeypatch.setitem(sys.modules, "redis", fake_redis_mod)
+    monkeypatch.setenv("REDIS_URL", "redis://fake:6379/0")
+
+    cache = TwoTierCache(maxsize=128)
+    cache._memory.set("dispute_cache:stale", "1", 60)
+    cache.set_json("dispute_cache:rider_history:R003:default", {"ok": True}, ttl_seconds=15)
+
+    assert len(cache._memory._store) == 0  # Local TTLCache cleared & write path disabled in distributed Redis mode
+    assert cache.get_json("dispute_cache:rider_history:R003:default") == {"ok": True}
+    assert cache.stats()["local_cache_writes_disabled"] is True
+
+    cache.delete_prefix("dispute_cache:rider_history:R003:")
+    assert "dispute_cache:rider_history:R003:default" not in fake_redis.store
+    assert any(
+        ch == TwoTierCache.INVALIDATION_CHANNEL and "dispute_cache:rider_history:R003:" in msg
+        for ch, msg in fake_redis.published
+    )
+
+    cache.delete("dispute_cache:active_policy")
+    assert any(
+        ch == TwoTierCache.INVALIDATION_CHANNEL and "dispute_cache:active_policy" in msg
+        for ch, msg in fake_redis.published
+    )
+
+
+def test_rider_jwt_auth_and_idor_enforcement(monkeypatch):
+    seed_database()
+    monkeypatch.setenv("DEMO_AUTH_BYPASS", "0")
+    monkeypatch.setenv("JWT_SECRET", "unit-test-hmac-secret-32chars")
+    client = TestClient(app)
+
+    # Unauthenticated history access blocked when DEMO_AUTH_BYPASS=0
+    assert client.get("/api/riders/R003/history").status_code == 401
+
+    # Derived @rider.local fallback email must NOT authenticate when DEMO_AUTH_BYPASS=0
+    derived_login = client.post("/api/auth/login", json={"identifier": "r003@rider.local"})
+    assert derived_login.status_code in (401, 404)
+
+    # Valid rider_id issues signed bearer JWT
+    login_resp = client.post("/api/auth/login", json={"identifier": "R003"})
+    assert login_resp.status_code == 200
+    token_data = login_resp.json()
+    assert token_data["token_type"] == "bearer"
+    token = token_data["access_token"]
+
+    # Own history permitted
+    own_resp = client.get("/api/riders/R003/history", headers={"Authorization": f"Bearer {token}"})
+    assert own_resp.status_code == 200
+    assert own_resp.json()["rider"]["rider_id"] == "R003"
+
+    # Cross-rider IDOR attempt rejected (403)
+    idor_history = client.get("/api/riders/R002/history", headers={"Authorization": f"Bearer {token}"})
+    assert idor_history.status_code == 403
+
+    idor_chat = client.post(
+        "/api/chat",
+        json={"message_id": "m-idor-1", "rider_id": "R002", "text": "hi", "received_at": "2026-09-22T10:00:00Z"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert idor_chat.status_code == 403
+
+    idor_stream = client.post(
+        "/api/chat/stream",
+        json={"message_id": "m-idor-2", "rider_id": "R002", "text": "hi", "received_at": "2026-09-22T10:00:00Z"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert idor_stream.status_code == 403

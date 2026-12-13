@@ -26,6 +26,7 @@ from app.db.session import SessionLocal
 from app.db.models import Settlement, OpsDispute, Trip
 from app.agent.services import call_payswift_payout, record_trace
 from app.agent.calculator import Finding
+from app.services.policy import get_active_policy
 
 logger = logging.getLogger(__name__)
 
@@ -267,15 +268,19 @@ def settle(
 
             items_summary = ", ".join(format_finding_item(f) for f in actionable_findings)
 
-            # Rule 4: Autopay decision: day total <= 200 AND no autopay settlement with paid_on == today (IST)
-            has_autopay_today = db.query(Settlement).filter(
+            # Rule 4: Autopay decision backed by active PolicyConfig thresholds
+            policy = get_active_policy()
+            auto_cap = float(policy.get("auto_payout_cap_inr", 200.0))
+            max_per_day = int(policy.get("max_auto_payouts_per_ist_day", 1))
+
+            autopays_today = db.query(Settlement).filter(
                 Settlement.rider_id == rider_id,
                 Settlement.channel == "autopay",
                 Settlement.status == "paid",
                 Settlement.paid_on == today_ist
-            ).first() is not None
+            ).count()
 
-            can_autopay = (day_total <= 200) and (not has_autopay_today)
+            can_autopay = (day_total <= auto_cap) and (autopays_today < max_per_day)
 
             if can_autopay:
                 idempotency_key = compute_idempotency_key([f.key for f in actionable_findings])
@@ -325,10 +330,11 @@ def settle(
                 op_id = new_dispute_id()
                 keys_summary = ", ".join(sorted(f.key for f in actionable_findings))
 
+                cap_lbl = int(round(auto_cap))
                 reason = (
-                    f"Amount ₹{day_total} exceeds ₹200 auto-pay limit ({keys_summary})"
-                    if day_total > 200
-                    else f"Second auto-pay on {today_ist} for rider {rider_id}; requires Ops approval ({keys_summary})"
+                    f"Amount ₹{day_total} exceeds ₹{cap_lbl} auto-pay limit ({keys_summary})"
+                    if day_total > auto_cap
+                    else f"Auto-pay daily limit ({max_per_day}/day) reached on {today_ist} for rider {rider_id}; requires Ops approval ({keys_summary})"
                 )
 
                 try:

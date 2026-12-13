@@ -1,7 +1,7 @@
 # DisputeAgent — System Status, Architecture & Production Roadmap
 
-> **Last Updated:** 2026-12-13  
-> **Verified Baseline:** `108/108` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation suite (`data/conversations.json`)  
+> **Last Updated:** 2026-12-14  
+> **Verified Baseline:** `111` pytest unit & integration tests passing (`1` PostgreSQL advisory-lock test in [test_concurrency_postgres.py](../tests/test_concurrency_postgres.py) skipped when `TEST_POSTGRES_URL` is unset) | `24`-scenario single-turn and multi-turn evaluation suite (`data/conversations.json`)  
 > **Benchmark Dataset Scale:** `40` riders · `3,314` trips (`222` metre-to-km anomalies, `10` duplicate `trip_id` rows) · `3,222` payout ledger lines
 
 ---
@@ -10,22 +10,23 @@
 
 ```mermaid
 flowchart LR
-    U1["Rider Portal (Light Chat UI)"] -->|"POST /api/chat/stream (SSE)"| API["FastAPI App (app/main.py)"]
-    U2["Admin Case Manager (/ui)"] -->|"GET /api/ops/* & POST approve/reject"| API
+    U1["Rider Portal (Light Chat UI)"] -->|"POST /api/chat/stream (Bearer JWT / SSE)"| API["FastAPI Entrypoint (app/main.py) -> Routers (chat / ops / demo)"]
+    U2["Admin Case Manager (/ui)"] -->|"GET /api/ops/*, PATCH /api/ops/policy, approve/reject"| API
 
-    API -->|"Read Cache: 15s / 60s / 300s"| CACHE["TwoTierCache (app/cache.py)"]
-    CACHE -->|"Primary (if REDIS_URL set)"| REDIS["Redis"]
-    CACHE -->|"Fallback (max 512 keys)"| MEM["In-Memory TTLCache"]
+    API -->|"Read Cache: 15s / 60s / 120s / 300s"| CACHE["TwoTierCache (app/cache.py)"]
+    CACHE -->|"Distributed Mode (REDIS_URL + Pub/Sub)"| REDIS["Redis"]
+    CACHE -->|"Single-Node Fallback (max 512 keys)"| MEM["In-Memory TTLCache"]
 
+    API -->|"Dynamic Policy & JWT Auth"| POL["policy.py & auth.py"]
     API -->|"Validate Rider & Run ReAct Loop"| AGENT["LangGraph ReAct (app/agent/core.py)"]
     AGENT -->|"Primary + Fallback Chain"| LLM["Groq (gpt-oss-120b/20b) -> Gemini 2.5 Flash"]
     AGENT -->|"RequestContext Tools (No amount param)"| TOOLS["Tools (app/agent/tools.py)"]
 
-    TOOLS -->|"Deterministic Math & 7-Day IST Policy"| CALC["Calculator (app/agent/calculator.py)"]
-    TOOLS -->|"pg_advisory_xact_lock + Cap <= Rs 200"| SETTLE["Settlement Engine (app/agent/settlement.py)"]
+    TOOLS -->|"Deterministic Math & Dynamic Window"| CALC["Calculator (app/agent/calculator.py)"]
+    TOOLS -->|"pg_advisory_xact_lock + Dynamic Cap"| SETTLE["Settlement Engine (app/agent/settlement.py)"]
 
     SETTLE -->|"Idempotent Payout"| PS["PaySwift Service (port 8081)"]
-    SETTLE -->|"Exceeds Rs 200 or 2nd Payout/Day"| OPS["Ops Approval Queue (OpsDispute)"]
+    SETTLE -->|"Exceeds Cap or Daily Limit"| OPS["Ops Approval Queue (OpsDispute)"]
     API -->|"SQLAlchemy + Auto-Migration"| DB["PostgreSQL / Supabase"]
     OPS -->|"Approve / Reject + Chat Sync"| DB
 ```
@@ -40,11 +41,11 @@ flowchart LR
 | **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, Ops-queue escalation guard in `escalate_to_ops`, strict English/Hinglish/Hindi script mirroring, verifiable ledger citations (`source_table`, `calculation`, `policy_ref`, `ledger_status`), LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`) + `_FailoverTracker` | [core.py](../app/agent/core.py), [tools.py](../app/agent/tools.py), [prompts.py](../app/agent/prompts.py) | Verified |
 | **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA-1 PaySwift `Idempotency-Key`, Ops `payout_ref` & `admin_note` chat sync | [settlement.py](../app/agent/settlement.py), [ops_actions.py](../app/agent/ops_actions.py) | Verified |
 | **Standalone PaySwift Service** | Standalone HTTP server (`POST /v1/payouts`, `GET /v1/payouts`, `GET /health`) + `start_payswift_background()` single-container daemon fallback inside FastAPI `lifespan` | [payswift/main.py](../payswift/main.py), [payswift/Dockerfile](../payswift/Dockerfile), [services.py](../app/agent/services.py) | Verified |
-| **Database Models & Bulk Auto-Seed** | `Rider.email`, `ConversationMessage.thread_id`, `OpsDispute.payout_ref`, `OpsDispute.admin_note` with non-destructive `ALTER TABLE` safeguards, plus batched `1,000`-row `bulk_insert_mappings` seeding and partial-seed recovery (`40` riders, `3,314` trips, `3,222` payout lines) | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
-| **Multi-Thread SSE & Demo Control** | `POST /api/chat/stream` with anti-buffering headers, live `TraceStep` stage events, progressive token streaming, `?thread_id=` isolation, turn `citations`, `GET /api/ops/metrics` KPIs, and `POST /api/demo/reset` | [main.py](../app/main.py) | Verified |
-| **Two-Tier Read Cache** | Optional `REDIS_URL` with automatic bounded `InMemoryTTLCache` (512 keys) fallback, `X-Cache: HIT/MISS`, write-through invalidation on chat/Ops/reset/seed, `/api/status` telemetry | [cache.py](../app/cache.py) | Verified |
-| **Dispute Resolution Agent UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` light-mode console: **Admin Case Manager** (Observability KPI Strip, 3-column worklist, searchable top-20 Data Sources modal with `total_count`/`matched_count`, `Reset Demo`, default Option A `try/finally` resolution) + **Rider Portal** (auto-switching preset chips, `+ New Dispute Thread`, dismissible Resolution Updates banner, receipt citations, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
-| **Automated Tests & Evals** | `108/108` pytest passing + `24/24` single-turn & multi-turn live HTTP eval suite (pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, Groq-to-Gemini `429` failover) | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [conversations.json](../data/conversations.json) | Verified |
+| **Database Models & Policy Config** | `Rider.email`, `ConversationMessage.thread_id`, `OpsDispute.payout_ref`, `OpsDispute.admin_note`, and `PolicyConfig` (`policy_configs` table seeded with `200.0` cap / `1` day-limit / `7`d window / `12` orders), plus batched `1,000`-row `bulk_insert_mappings` seeding (`40` riders, `3,314` trips, `3,222` payout lines) | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [policy.py](../app/services/policy.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
+| **Modular Routers, SSE & Auth** | Cleanly split entrypoint ([main.py](../app/main.py)) + routers ([chat.py](../app/routers/chat.py), [ops.py](../app/routers/ops.py), [demo.py](../app/routers/demo.py)), SSE streaming & persistence ([streaming.py](../app/services/streaming.py)), HS256 JWT Bearer auth (`POST /api/auth/login`, `DEMO_AUTH_BYPASS`) in [auth.py](../app/auth.py), `GET/PATCH /api/ops/policy`, `GET /api/ops/metrics`, and `POST /api/demo/reset` | [main.py](../app/main.py), [chat.py](../app/routers/chat.py), [ops.py](../app/routers/ops.py), [demo.py](../app/routers/demo.py), [streaming.py](../app/services/streaming.py), [auth.py](../app/auth.py) | Verified |
+| **Distributed Two-Tier Read Cache** | Optional `REDIS_URL` disables local per-worker `InMemoryTTLCache` writes and publishes invalidations via Redis Pub/Sub (`dispute_cache:invalidate`), falling back automatically to bounded `512`-key `InMemoryTTLCache`; write-through invalidation across chat, Ops, policy updates, reset, and seed | [cache.py](../app/cache.py) | Verified |
+| **Dispute Resolution Agent UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` light-mode console: **Admin Case Manager** (Observability KPI Strip, 3-column worklist, searchable top-20 Data Sources modal with `total_count`/`matched_count`, `Reset Demo`, default Option A `try/finally` resolution) + **Rider Portal** (JWT Bearer header storage, auto-switching preset chips, `+ New Dispute Thread`, dismissible Resolution Updates banner, receipt citations, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
+| **Automated Tests & Evals** | `111` pytest unit & integration tests passing + `1` PostgreSQL `pg_advisory_xact_lock` concurrency test gated on `TEST_POSTGRES_URL` + `24`-scenario single-turn & multi-turn eval suite (`data/conversations.json`) | [test_production_hardening.py](../tests/test_production_hardening.py), [test_concurrency_postgres.py](../tests/test_concurrency_postgres.py), [evals/run.py](../evals/run.py), [conversations.json](../data/conversations.json) | Verified |
 
 ---
 
@@ -142,6 +143,14 @@ erDiagram
         string payout_ref
         text admin_note
     }
+    POLICY_CONFIGS {
+        int id PK
+        float auto_payout_cap_inr
+        int max_auto_payouts_per_ist_day
+        int dispute_window_days
+        int daily_incentive_order_threshold
+        string updated_at
+    }
 ```
 
 ---
@@ -166,9 +175,11 @@ flowchart TD
 1. **Database Connectivity:** Use an IPv4-accessible PostgreSQL URI (for Supabase, select the **Session Pooler** URI) or run PostgreSQL via `docker compose up --build`.
 2. **Production Environment Variables:**
    - `ALLOW_RESET=0` (disable `/reset` in production; `POST /api/demo/reset` remains guarded by `X-Ops-Key`)
-   - `OPS_API_KEY=<strong-random-secret>` (enforce `X-Ops-Key` on `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*`)
+   - `OPS_API_KEY=<strong-random-secret>` (enforce `X-Ops-Key` on `/ops/*`, `/api/ops/*` including `PATCH /api/ops/policy`, `/api/demo/reset`, and `/trace/*`)
+   - `DEMO_AUTH_BYPASS=0` & `JWT_SECRET=<strong-random-secret>` (enforce signed HS256 Bearer tokens via `POST /api/auth/login` on rider routes and disable `@rider.local` demo login)
    - `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container deployment (or `http://payswift:8081` in Docker Compose)
-   - `REDIS_URL=` (optional distributed cache; automatically falls back to bounded 512-key in-memory `TTLCache` when unset)
+   - `REDIS_URL=` (optional distributed cache with Pub/Sub invalidation; automatically disables local per-worker `TTLCache` writes when set, or falls back to bounded 512-key in-memory `TTLCache` when unset)
+   - `TEST_POSTGRES_URL=` (optional PostgreSQL test URI to run the concurrent `pg_advisory_xact_lock` test in `tests/test_concurrency_postgres.py`)
 3. **Health Verification:** Confirm `GET /api/status` reports `db: "ok"`, `payswift: "ok"`, `llm_configured: true`, and populated `counts`.
 
 ### Enterprise Scale Extensions

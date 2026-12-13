@@ -150,7 +150,7 @@ def to_ist_date(ts: str) -> str:
 # Dispute window
 # ---------------------------------------------------------------------------
 
-def is_disputable(trip_ist_date: str, received_at: str) -> bool:
+def is_disputable(trip_ist_date: str, received_at: str, window_days: int = DISPUTE_WINDOW_DAYS) -> bool:
     """Return True if the trip date falls within the 7-calendar-day window.
 
     The window is [received_date - 6 days, received_date] inclusive (i.e.
@@ -173,7 +173,7 @@ def is_disputable(trip_ist_date: str, received_at: str) -> bool:
 
     today_d = date.fromisoformat(today_str)
     trip_d = date.fromisoformat(trip_ist_date[:10])
-    earliest = today_d - timedelta(days=DISPUTE_WINDOW_DAYS - 1)
+    earliest = today_d - timedelta(days=int(window_days) - 1)
     return earliest <= trip_d <= today_d
 
 
@@ -450,7 +450,13 @@ class DayAudit:
                 f"findings={len(self.all_findings)}, owed=Rs{self.total_owed()})")
 
 
-def audit_day(ist_date: str, today: str, trips: list, ledger: list) -> DayAudit:
+def audit_day(
+    ist_date: str,
+    today: str,
+    trips: list,
+    ledger: list,
+    incentive_min: int = INCENTIVE_TRIP_MIN,
+) -> DayAudit:
     """Audit all trips and ledger entries for a single IST calendar day.
 
     Args:
@@ -486,7 +492,7 @@ def audit_day(ist_date: str, today: str, trips: list, ledger: list) -> DayAudit:
             findings.append(audit_res.finding)
 
     # Incentive check
-    incentive_eligible = completed_count >= INCENTIVE_TRIP_MIN
+    incentive_eligible = completed_count >= int(incentive_min)
     # Look for a daily_incentive payout line dated for this IST day
     incentive_paid = any(
         getattr(ln, "category", "") == "daily_incentive"
@@ -505,7 +511,7 @@ def audit_day(ist_date: str, today: str, trips: list, ledger: list) -> DayAudit:
             kind="incentive",
             amount=INCENTIVE_AMOUNT,
             description=(
-                f"{ist_date}: {completed_count} completed trips (>= {INCENTIVE_TRIP_MIN}), "
+                f"{ist_date}: {completed_count} completed trips (>= {int(incentive_min)}), "
                 f"daily incentive of Rs{INCENTIVE_AMOUNT} not yet paid."
             ),
             date=ist_date,

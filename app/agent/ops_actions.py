@@ -81,6 +81,7 @@ def approve(dispute_id: str) -> Dict[str, Any]:
         today_ist = datetime.now(IST_OFFSET).strftime("%Y-%m-%d")
 
         dispute.status = "APPROVED"
+        dispute.payout_ref = payout_id
 
         matching_settlements = db.query(Settlement).filter(
             Settlement.ref == dispute_id
@@ -140,6 +141,7 @@ def reject(dispute_id: str, reason: str = "") -> Dict[str, Any]:
             return {"status": "error", "message": f"Dispute {dispute_id} not found."}
 
         dispute.status = "REJECTED"
+        dispute.admin_note = reason.strip() if reason and reason.strip() else None
 
         # Set matching settlement rows to 'rejected' so items can be re-claimed
         matching_settlements = db.query(Settlement).filter(

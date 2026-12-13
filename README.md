@@ -2,6 +2,8 @@
 
 Autonomous, auditable payout dispute resolution platform for last-mile gig-economy delivery networks.
 
+> **System Architecture Diagram:** [View Interactive Architecture Diagram](#system-architecture) · [End-to-End Request Flow](#end-to-end-request-flow) · [Quick Demo Test Accounts](#quick-demo-test-accounts)
+
 Delivery riders frequently lose trust and daily earnings due to opaque surge calculations, missed multi-trip incentives, duplicate cancellation penalties, distance metric mismatches, and slow manual support queues. **DisputeAgent** solves this at scale by pairing conversational AI (Hinglish, Hindi, and English) with **deterministic financial auditing**, **PostgreSQL concurrency locks**, **idempotent payment execution**, and a **human-in-the-loop Operations Desk**.
 
 ---
@@ -96,16 +98,30 @@ sequenceDiagram
 
 ---
 
-## Division of Responsibilities: Model vs. Deterministic Code
+## Deterministic Guardrails vs. LLM Reasoning
 
-| Responsibility | Handled By | Implementation & Guarantees |
+| Guardrail / Stage | LLM Reasoning Role | Deterministic Code Guarantee |
 | :--- | :--- | :--- |
-| **Language Understanding & Dialogue** | LLM (`Groq` $\rightarrow$ `Gemini`) | Interprets Hinglish, Hindi, and English intent; requests missing dates/trip IDs; synthesizes concise responses (max 4 sentences). |
-| **Tool Routing** | LangGraph ReAct Loop | Selects investigation and resolution tools (`inspect_trip`, `audit_day`, `check_payout_history`, `settle_owed`, `escalate_to_ops`). |
-| **Fare & Incentive Math** | [calculator.py](app/agent/calculator.py) | Base fare (`₹25 + ₹6/km` after 2 km) $\times$ surge with `round_half_up`, `>= 12` trip `₹150` daily incentive, duplicate `₹10` penalty detection, and metre-to-km normalization (`> 100` $\rightarrow$ `/ 1000`). |
-| **Money Movement & Caps** | [settlement.py](app/agent/settlement.py) | Recomputes exact amounts server-side (`settle_owed` accepts no `amount` or `rider_id` parameters); enforces `<= ₹200` auto-pay cap and 1 auto-pay/rider/IST-day limit. |
-| **Account Isolation** | [tools.py](app/agent/tools.py) | All tools bind to a verified `RequestContext` after pre-LLM rider validation (`normalize_rider_id`). |
-| **Read Caching & Invalidation** | [cache.py](app/cache.py) | Caches `GET /api/riders` (60s), `GET /api/riders/{rider_id}/history` (15s), and `load_policy_text()` for `docs/policy.md` (300s) with `X-Cache: HIT/MISS` headers and write-through invalidation. |
+| **`RequestContext` IDOR Lock** | Receives no `rider_id` tool argument; explains only verified account details to the rider. | [tools.py](app/agent/tools.py) binds every tool call to a server-verified `RequestContext` after pre-LLM validation (`normalize_rider_id`), blocking cross-rider snooping or spoofing. |
+| **`resolve_date` & 7-Day Window** | Interprets Hinglish/English date phrases (*"kal"*, *"20 wala"*, ISO dates) and selects `audit_day` / `inspect_trip`. | [calculator.py](app/agent/calculator.py) converts UTC timestamps to IST (`UTC+5:30`), resolves dates relative to `received_at`, and strictly rejects trips older than 7 calendar days. |
+| **`ROUND_HALF_UP` Ledger Math** | Never computes rupee amounts or selects payout totals; summarizes audited tool outputs clearly. | [calculator.py](app/agent/calculator.py) enforces `(25 + max(0, km - 2) * 6) * surge` via symmetric `round_half_up` (`ROUND_HALF_UP` semantics), `> 100` metre-to-km normalization, and duplicate `₹10` penalty detection. |
+| **`₹200` / `1/day` Payout Caps** | Invokes `settle_owed(day, trip_ids)` once per dispute and reports `PAID` vs. `QUEUED` accurately. | [settlement.py](app/agent/settlement.py) recomputes owed amounts server-side (`settle_owed` accepts zero `amount` parameters), auto-paying `<= ₹200` once per IST day and routing larger/second claims to `OpsDispute`. |
+| **`pg_advisory_xact_lock` Idempotency** | Handles multi-turn follow-ups without manually tracking payment retries or webhook duplicates. | [main.py](app/main.py) & [settlement.py](app/agent/settlement.py) enforce `message_id` claim locks, PostgreSQL advisory transaction locks, unique `Settlement.key` reservations, and SHA-1 PaySwift `Idempotency-Key` headers. |
+
+> **Supporting Subsystems:** Read caching for `GET /api/riders` (`60s`), `GET /api/riders/{rider_id}/history` (`15s`), and `load_policy_text()` for `docs/policy.md` (`300s`) runs via [cache.py](app/cache.py) with `X-Cache: HIT/MISS` headers and write-through invalidation.
+
+---
+
+## Quick Demo Test Accounts
+
+Use the **Rider Portal (`/ui`)** with the default **Dataset Replay (`2026-09-22`)** clock (or derived logins `<rider_id>@rider.local`) to exercise each policy path:
+
+| Test Path | Sample Rider ID | Derived Login | Sample Prompt | Expected System Outcome |
+| :--- | :--- | :--- | :--- | :--- |
+| **`< ₹200` Auto-Payout** | `R003` | `r003@rider.local` / `+919800000003` | *"Bhai order T926334 ka surge nahi mila, 20 tarikh wala"* | Auto-pays **`₹25`** instantly via PaySwift (`AUTO_PAID`). |
+| **`> ₹200` Ops Approval Queue** | `R016` | `r016@rider.local` / `+919800000016` | *"19 sept ke 5 orders ka paisa hi nahi aaya!! jaldi karo"* | Queues **`₹425`** in **Admin Case Manager** (`PENDING` -> approve/reject syncs back to rider banner & chat). |
+| **`> 7 days` Expired Escalation** | `R022` | `r022@rider.local` / `+919800000022` | *"13 sept ko order T502951 ka surge nahi mila"* | Rejects auto-payout (`₹0` paid) outside the 7-day IST window (`2026-09-23` clock); allows optional manual Ops escalation. |
+| **`₹0` Owed Pushback** | `R011` | `r011@rider.local` / `+919800000011` | *"19 ko incentive nahi mila"* $\rightarrow$ *"nahi nahi 12 kiye the, dobara check karo"* | Holds firm at **`₹0`** (`10` completed trips `< 12` minimum) and escalates cleanly if rider continues disputing. |
 
 ---
 

@@ -61,6 +61,8 @@ def test_ops_api_key_guard_enforced_when_set(monkeypatch):
 
     assert client.get("/ops/pending", headers={"X-Ops-Key": "wrong"}).status_code == 401
     assert client.get("/ops/pending", headers={"X-Ops-Key": "secret-ops-token"}).status_code == 200
+    assert client.get("/api/ops/metrics").status_code == 401
+    assert client.get("/api/ops/metrics", headers={"X-Ops-Key": "secret-ops-token"}).status_code == 200
     assert client.get("/trace/R001", headers={"X-Ops-Key": "secret-ops-token"}).status_code == 200
 
 
@@ -109,9 +111,17 @@ def test_init_db_adds_missing_email_column_and_seeds_email():
     cols = {c["name"] for c in inspect(engine).get_columns("riders")}
     assert "email" in cols
 
+    # Simulate an interrupted prior seed leaving an orphan rider with zero trips/payout_lines
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO riders (rider_id, name, phone, city) VALUES ('R999', 'Partial Row', '000', 'Nowhere')"
+        ))
+
     seed_database()
     db = SessionLocal()
     try:
+        assert db.query(Rider).filter(Rider.rider_id == "R999").first() is None
+        assert db.query(Rider).count() == 40
         r1 = db.query(Rider).filter(Rider.rider_id == "R001").first()
         assert r1 is not None
         assert r1.name == "Ravi Kumar"
@@ -172,6 +182,10 @@ def test_rider_login_history_and_admin_chat_sync(payswift_server):
     assert hist["rider"]["rider_id"] == "R001"
     assert any("Admin Update:" in m["text"] and "op-sync01" in m["text"] for m in hist["messages"])
     assert any(t["id"] == "op-sync01" and t["status"] == "APPROVED" for t in hist["tickets"])
+    assert any(
+        d["dispute_id"] == "op-sync01" and d["status"] == "APPROVED" and d["payout_ref"]
+        for d in hist["resolved_disputes"]
+    )
     assert any(p["ref"] == "op-sync01" and p["status"] == "paid" for p in hist["payouts"])
 
     # 4. Reject another ticket -> persists rejection notice in rider chat history
@@ -198,6 +212,16 @@ def test_rider_login_history_and_admin_chat_sync(payswift_server):
         "op-sync02" in m["text"] and "Verified GPS route match" in m["text"]
         for m in hist_after_rej["messages"]
     )
+    assert any(
+        d["dispute_id"] == "op-sync02" and d["status"] == "REJECTED" and d["admin_note"] == "Verified GPS route match"
+        for d in hist_after_rej["resolved_disputes"]
+    )
+
+    metrics_resp = client.get("/api/ops/metrics")
+    assert metrics_resp.status_code == 200
+    m = metrics_resp.json()
+    assert m["escalated_count"] >= 2
+    assert "auto_settled_pct" in m and "avg_response_latency_ms" in m and "llm_failover_count" in m
 
 
 def test_ui_and_status_endpoints():
@@ -211,8 +235,39 @@ def test_ui_and_status_endpoints():
 
     preview = client.get("/api/ops/data-preview/riders")
     assert preview.status_code == 200
-    assert preview.json()["table"] == "riders"
-    assert len(preview.json()["rows"]) >= 1
+    preview_json = preview.json()
+    assert preview_json["table"] == "riders"
+    assert preview_json["total_count"] == 40
+    assert preview_json["matched_count"] == 40
+    rider_rows = preview_json["rows"]
+    assert len(rider_rows) == 20
+    assert [r["rider_id"] for r in rider_rows] == sorted(r["rider_id"] for r in rider_rows)
+
+    rider_search = client.get("/api/ops/data-preview/riders?q=ravi").json()
+    assert rider_search["total_count"] == 40
+    assert rider_search["matched_count"] >= 1
+    assert any(r["rider_id"] == "R001" for r in rider_search["rows"])
+
+    trips_preview = client.get("/api/ops/data-preview/trips").json()
+    assert len(trips_preview["rows"]) == 20
+    assert trips_preview["total_count"] > 1000
+    assert trips_preview["matched_count"] == trips_preview["total_count"]
+    assert all(r["rider_id"] == "R001" for r in trips_preview["rows"][:10])
+    trip_keys = [(r["rider_id"], r["date"], r["trip_id"]) for r in trips_preview["rows"]]
+    assert trip_keys == sorted(
+        trip_keys,
+        key=lambda x: (x[0], -int(x[1].replace("-", "")), x[2]),
+    )
+
+    trip_search = client.get("/api/ops/data-preview/trips?q=T926334").json()
+    assert trip_search["total_count"] == trips_preview["total_count"]
+    assert trip_search["matched_count"] == 1
+    assert any(r["trip_id"] == "T926334" and r["rider_id"] == "R003" for r in trip_search["rows"])
+
+    payout_search = client.get("/api/ops/data-preview/payout_lines?q=T926334").json()
+    assert payout_search["total_count"] > 1000
+    assert payout_search["matched_count"] >= 1
+    assert any(r["trip_id"] == "T926334" and r["rider_id"] == "R003" for r in payout_search["rows"])
 
     ui_resp = client.get("/ui/")
     assert ui_resp.status_code == 200
@@ -221,6 +276,12 @@ def test_ui_and_status_endpoints():
     assert "Admin Case Manager" in ui_resp.text
     assert "+ New Dispute Thread" in ui_resp.text
     assert "/api/chat/stream" in ui_resp.text
+    assert "Auto-Settled vs. Escalated" in ui_resp.text
+    assert "resolution-banner-wrap" in ui_resp.text
+    assert "ds-search-input" in ui_resp.text
+    assert "ds-modal-subtitle" in ui_resp.text
+    assert "Search by rider_id, trip_id, or date..." in ui_resp.text
+    assert "use search to verify any record across the full database" in ui_resp.text
     assert "sap" not in ui_resp.text.lower()
     assert "joule" not in ui_resp.text.lower()
 

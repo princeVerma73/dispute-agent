@@ -23,7 +23,7 @@ from fastapi import FastAPI, HTTPException, Depends, Header, Body
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import text, func
+from sqlalchemy import text, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from app.agent.core import process_dispute_message
@@ -453,24 +453,70 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
             Settlement.rider_id == canon_id
         ).order_by(Settlement.id.desc()).all()
 
+        trace_decisions = db.query(TraceStep).filter(
+            TraceStep.rider_id == canon_id,
+            TraceStep.type == "decision",
+            TraceStep.name.in_(["ops_approved", "ops_rejected"]),
+        ).order_by(TraceStep.id.desc()).all()
+
+        approved_refs: Dict[str, str] = {}
+        rejected_notes: Dict[str, str] = {}
+        for ts in trace_decisions:
+            try:
+                inp = json.loads(ts.input) if ts.input else {}
+            except Exception:
+                inp = {}
+            did = inp.get("dispute_id") if isinstance(inp, dict) else None
+            if not did:
+                continue
+            if ts.name == "ops_approved" and did not in approved_refs:
+                try:
+                    out = json.loads(ts.output) if ts.output else {}
+                except Exception:
+                    out = {}
+                if isinstance(out, dict) and out.get("payout_id"):
+                    approved_refs[did] = str(out["payout_id"])
+            elif ts.name == "ops_rejected" and did not in rejected_notes:
+                if ts.output and ts.output != "Rejected by Operations":
+                    rejected_notes[did] = str(ts.output)
+
         status_labels = {
             "PENDING": "Pending Admin Approval",
             "APPROVED": "Approved",
             "REJECTED": "Rejected",
         }
         tickets = []
+        resolved_disputes = []
         for d in disputes:
+            amt_int = int(round(d.amount)) if d.amount is not None else None
+            payout_ref = d.payout_ref or approved_refs.get(d.dispute_id)
+            if d.status == "APPROVED" and not payout_ref:
+                payout_ref = "PaySwift"
+            admin_note = d.admin_note or rejected_notes.get(d.dispute_id)
+
             tickets.append({
                 "id": d.dispute_id,
                 "type": d.type,
-                "amount": int(round(d.amount)) if d.amount is not None else None,
+                "amount": amt_int,
                 "reason": d.reason,
                 "status": d.status,
                 "status_label": status_labels.get(d.status, d.status),
                 "trip_id": d.trip_id,
+                "payout_ref": payout_ref,
+                "admin_note": admin_note,
                 "created_at": d.created_at,
                 "channel": "ops",
             })
+            if d.status in ("APPROVED", "REJECTED"):
+                resolved_disputes.append({
+                    "dispute_id": d.dispute_id,
+                    "type": d.type,
+                    "amount": amt_int,
+                    "status": d.status,
+                    "payout_ref": payout_ref,
+                    "admin_note": admin_note,
+                    "created_at": d.created_at,
+                })
 
         autopay_groups: Dict[str, Dict[str, Any]] = {}
         for s in settlements:
@@ -592,6 +638,7 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
             "threads": threads,
             "messages": filtered_messages,
             "tickets": tickets,
+            "resolved_disputes": resolved_disputes,
             "payouts": payouts,
         }
         app_cache.set_json(cache_key, payload, ttl_seconds=15)
@@ -894,18 +941,110 @@ def get_ops_tickets():
         db.close()
 
 
-@app.get("/api/ops/data-preview/{table_name}", dependencies=[Depends(verify_ops_key)])
-def get_ops_data_preview(table_name: str):
-    """Returns up to 15 sample records from a core PostgreSQL table for the Ops Data Sources drawer."""
+@app.get("/api/ops/metrics", dependencies=[Depends(verify_ops_key)])
+def get_ops_metrics():
+    """Returns live observability KPIs from settlements, ops_disputes, and trace_steps."""
     db = SessionLocal()
     try:
+        auto_settled_count = db.query(Settlement).filter(
+            Settlement.channel == "autopay",
+            Settlement.status == "paid",
+        ).count()
+        escalated_count = db.query(OpsDispute).count()
+        total_cases = auto_settled_count + escalated_count
+        auto_settled_pct = round((auto_settled_count / total_cases) * 100.0, 1) if total_cases > 0 else 0.0
+        escalated_pct = round((escalated_count / total_cases) * 100.0, 1) if total_cases > 0 else 0.0
+
+        trace_rows = db.query(TraceStep).filter(
+            TraceStep.type.in_(["message_in", "reply"])
+        ).order_by(TraceStep.rider_id.asc(), TraceStep.id.asc()).all()
+
+        latencies_ms: List[float] = []
+        pending_in_by_rider: Dict[str, datetime] = {}
+        for step in trace_rows:
+            try:
+                ts_dt = datetime.fromisoformat(str(step.at).replace("Z", "+00:00"))
+                if ts_dt.tzinfo is None:
+                    ts_dt = ts_dt.replace(tzinfo=IST)
+            except Exception:
+                continue
+
+            if step.type == "message_in":
+                pending_in_by_rider[step.rider_id] = ts_dt
+            elif step.type == "reply" and step.rider_id in pending_in_by_rider:
+                start_dt = pending_in_by_rider.pop(step.rider_id)
+                delta_ms = (ts_dt - start_dt).total_seconds() * 1000.0
+                if 0.0 <= delta_ms <= 300000.0:
+                    latencies_ms.append(delta_ms)
+
+        avg_latency_ms = round(sum(latencies_ms) / len(latencies_ms), 1) if latencies_ms else 0.0
+        avg_latency_sec = round(avg_latency_ms / 1000.0, 2)
+
+        failover_count = db.query(TraceStep).filter(
+            TraceStep.name == "llm_failover"
+        ).count()
+
+        return {
+            "auto_settled_count": auto_settled_count,
+            "escalated_count": escalated_count,
+            "total_cases": total_cases,
+            "auto_settled_pct": auto_settled_pct,
+            "escalated_pct": escalated_pct,
+            "avg_response_latency_ms": avg_latency_ms,
+            "avg_response_latency_sec": avg_latency_sec,
+            "latency_samples": len(latencies_ms),
+            "llm_failover_count": failover_count,
+        }
+    finally:
+        db.close()
+
+
+def _fetch_preview_page(db, model, pattern: Optional[str], filter_cols: List[Any], order_cols: List[Any], limit: int = 20):
+    """Fetch top `limit` sorted rows alongside unfiltered total_count and filtered matched_count."""
+    total_count = db.query(model).count()
+    query = db.query(model)
+    if pattern:
+        query = query.filter(or_(*[col.ilike(pattern) for col in filter_cols]))
+        matched_count = query.count()
+    else:
+        matched_count = total_count
+    rows = query.order_by(*order_cols).limit(limit).all()
+    return total_count, matched_count, rows
+
+
+@app.get("/api/ops/data-preview/{table_name}", dependencies=[Depends(verify_ops_key)])
+def get_ops_data_preview(table_name: str, q: Optional[str] = None):
+    """Returns top 20 deterministically sorted records plus total_count/matched_count with optional ?q= search."""
+    db = SessionLocal()
+    search = (q or "").strip()
+    pattern = f"%{search}%" if search else None
+    try:
         if table_name == "riders":
-            rows = db.query(Rider).order_by(Rider.rider_id.asc()).limit(15).all()
-            return {"table": "riders", "rows": [_serialize_rider(r) for r in rows]}
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                Rider,
+                pattern,
+                [Rider.rider_id, Rider.name, Rider.email, Rider.city],
+                [Rider.rider_id.asc()],
+            )
+            return {
+                "table": "riders",
+                "total_count": total_count,
+                "matched_count": matched_count,
+                "rows": [_serialize_rider(r) for r in rows],
+            }
         if table_name == "trips":
-            rows = db.query(Trip).order_by(Trip.date.desc(), Trip.trip_id.asc()).limit(15).all()
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                Trip,
+                pattern,
+                [Trip.rider_id, Trip.trip_id, Trip.date],
+                [Trip.rider_id.asc(), Trip.date.desc(), Trip.trip_id.asc()],
+            )
             return {
                 "table": "trips",
+                "total_count": total_count,
+                "matched_count": matched_count,
                 "rows": [
                     {
                         "trip_id": t.trip_id,
@@ -919,9 +1058,17 @@ def get_ops_data_preview(table_name: str):
                 ],
             }
         if table_name == "payout_lines":
-            rows = db.query(PayoutLine).order_by(PayoutLine.date.desc(), PayoutLine.line_id.asc()).limit(15).all()
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                PayoutLine,
+                pattern,
+                [PayoutLine.rider_id, PayoutLine.trip_id, PayoutLine.date, PayoutLine.line_id],
+                [PayoutLine.rider_id.asc(), PayoutLine.date.desc(), PayoutLine.trip_id.asc(), PayoutLine.line_id.asc()],
+            )
             return {
                 "table": "payout_lines",
+                "total_count": total_count,
+                "matched_count": matched_count,
                 "rows": [
                     {
                         "line_id": p.line_id,
@@ -935,9 +1082,17 @@ def get_ops_data_preview(table_name: str):
                 ],
             }
         if table_name == "settlements":
-            rows = db.query(Settlement).order_by(Settlement.id.desc()).limit(15).all()
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                Settlement,
+                pattern,
+                [Settlement.rider_id, Settlement.key, Settlement.ref, Settlement.paid_on],
+                [Settlement.id.desc()],
+            )
             return {
                 "table": "settlements",
+                "total_count": total_count,
+                "matched_count": matched_count,
                 "rows": [
                     {
                         "key": s.key,
@@ -950,6 +1105,55 @@ def get_ops_data_preview(table_name: str):
                         "paid_on": s.paid_on,
                     }
                     for s in rows
+                ],
+            }
+        if table_name == "ops_disputes":
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                OpsDispute,
+                pattern,
+                [OpsDispute.rider_id, OpsDispute.dispute_id, OpsDispute.trip_id, OpsDispute.created_at],
+                [OpsDispute.id.desc()],
+            )
+            return {
+                "table": "ops_disputes",
+                "total_count": total_count,
+                "matched_count": matched_count,
+                "rows": [
+                    {
+                        "dispute_id": d.dispute_id,
+                        "rider_id": d.rider_id,
+                        "trip_id": d.trip_id,
+                        "type": d.type,
+                        "amount": d.amount,
+                        "status": d.status,
+                        "payout_ref": d.payout_ref,
+                        "created_at": d.created_at,
+                    }
+                    for d in rows
+                ],
+            }
+        if table_name in ("traces", "trace_steps"):
+            total_count, matched_count, rows = _fetch_preview_page(
+                db,
+                TraceStep,
+                pattern,
+                [TraceStep.rider_id, TraceStep.name, TraceStep.type, TraceStep.at],
+                [TraceStep.id.desc()],
+            )
+            return {
+                "table": table_name,
+                "total_count": total_count,
+                "matched_count": matched_count,
+                "rows": [
+                    {
+                        "id": t.id,
+                        "rider_id": t.rider_id,
+                        "at": t.at,
+                        "type": t.type,
+                        "name": t.name,
+                    }
+                    for t in rows
                 ],
             }
         raise HTTPException(status_code=404, detail=f"Unknown table '{table_name}'.")

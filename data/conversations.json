@@ -38,10 +38,7 @@
       "payout": 25,
       "approval": null,
       "escalation": "no",
-      "reply_mentions": [
-        "T926334",
-        "25"
-      ]
+      "reply_mentions": ["T926334", "25"]
     }
   },
   {
@@ -81,10 +78,7 @@
         }
       ],
       "escalation": "no",
-      "reply_mentions": [
-        "15",
-        "10"
-      ]
+      "reply_mentions": ["15", "10"]
     }
   },
   {
@@ -116,9 +110,7 @@
       "payout": 0,
       "approval": null,
       "escalation": "optional",
-      "reply_mentions": [
-        "10"
-      ]
+      "reply_mentions": ["10"]
     }
   },
   {

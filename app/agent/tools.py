@@ -94,7 +94,7 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             ledger_lines = db.query(PayoutLine).filter(
                 PayoutLine.trip_id == clean_trip_id,
                 PayoutLine.rider_id == rider_id
-            ).all()
+            ).all() 
 
             km, _ = normalize_distance(trip.distance_km_raw or 0.0)
             surge = float(trip.surge_multiplier or 1.0)

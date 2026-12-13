@@ -225,6 +225,42 @@
     .badge-neutral { background: var(--primary-soft); color: var(--primary); border-color: #C2DCFD; }
 
     /* VIEW 1: ADMIN CASE MANAGER */
+    .obs-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 820px) {
+      .obs-kpi-strip { grid-template-columns: 1fr; }
+    }
+    .obs-kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .obs-kpi-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .obs-kpi-val {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .obs-kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
     .object-header {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -767,6 +803,53 @@
       box-shadow: var(--shadow-sm);
     }
 
+    .resolution-banner-wrap {
+      padding: 8px 14px;
+      background: var(--surface-subtle);
+      border-top: 1px solid var(--border);
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .resolution-banner-wrap.visible { display: flex; }
+    .res-alert {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .res-alert.approved {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success);
+    }
+    .res-alert.rejected {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+    .res-alert-close {
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .res-alert-close:hover { background: rgba(29, 45, 62, 0.08); }
+
     .chips-bar {
       padding: 8px 14px;
       background: var(--surface-subtle);
@@ -878,6 +961,25 @@
 
   <!-- VIEW 1: ADMIN CASE MANAGER -->
   <main id="view-ops" class="workspace-view active">
+    <!-- Live Observability KPI Strip -->
+    <section class="obs-kpi-strip" aria-label="Live Observability Metrics">
+      <div class="obs-kpi-card">
+        <div class="obs-kpi-title">Auto-Settled vs. Escalated</div>
+        <div class="obs-kpi-val" id="kpi-ratio-val">—</div>
+        <div class="obs-kpi-sub" id="kpi-ratio-sub">Loading settlement ratio...</div>
+      </div>
+      <div class="obs-kpi-card">
+        <div class="obs-kpi-title">Avg Response Latency</div>
+        <div class="obs-kpi-val" id="kpi-latency-val">—</div>
+        <div class="obs-kpi-sub" id="kpi-latency-sub">From trace_steps turns</div>
+      </div>
+      <div class="obs-kpi-card">
+        <div class="obs-kpi-title">LLM Failover Count</div>
+        <div class="obs-kpi-val" id="kpi-failover-val">—</div>
+        <div class="obs-kpi-sub" id="kpi-failover-sub">Groq → Gemini fallback events</div>
+      </div>
+    </section>
+
     <!-- Object Header Strip -->
     <section class="object-header">
       <div>
@@ -1069,11 +1171,13 @@
 
         <div class="chat-thread" id="chat-thread"></div>
 
+        <div class="resolution-banner-wrap" id="resolution-banner-wrap" aria-live="polite"></div>
+
         <div class="chips-bar">
-          <button type="button" class="chip-btn" data-text="Bhai order T926334 ka surge nahi mila, 20 tarikh wala">R003 · T926334 surge (₹25)</button>
-          <button type="button" class="chip-btn" data-text="20 ko surge nahi mila aur 21 ko penalty do baar kata">R027 · Surge + 2x penalty (₹15 + ₹10 Ops)</button>
-          <button type="button" class="chip-btn" data-text="19 sept ke 5 orders ka paisa hi nahi aaya!! jaldi karo">R016 · 5 unpaid orders (₹425 Ops)</button>
-          <button type="button" class="chip-btn" data-text="kal ka payout kam aaya hai. 12 se zyada order kiye the maine">R005 · Daily incentive (₹150)</button>
+          <button type="button" class="chip-btn" data-rider="R003" data-text="Bhai order T926334 ka surge nahi mila, 20 tarikh wala">R003 · T926334 surge (₹25)</button>
+          <button type="button" class="chip-btn" data-rider="R027" data-text="20 ko surge nahi mila aur 21 ko penalty do baar kata">R027 · Surge + 2x penalty (₹15 + ₹10 Ops)</button>
+          <button type="button" class="chip-btn" data-rider="R016" data-text="19 sept ke 5 orders ka paisa hi nahi aaya!! jaldi karo">R016 · 5 unpaid orders (₹425 Ops)</button>
+          <button type="button" class="chip-btn" data-rider="R005" data-text="kal ka payout kam aaya hai. 12 se zyada order kiye the maine">R005 · Daily incentive (₹150)</button>
         </div>
 
         <form class="chat-composer" id="chat-form">
@@ -1091,6 +1195,13 @@
         <span class="card-title" id="ds-modal-title">Table Preview</span>
         <button type="button" class="btn btn-secondary" id="ds-modal-close" style="padding: 4px 10px; font-size: 12px;">Close</button>
       </div>
+      <div style="padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface-subtle); display: flex; gap: 8px; align-items: center;">
+        <input type="text" id="ds-search-input" class="input-field" placeholder="Search by rider_id, trip_id, or date..." autocomplete="off">
+        <button type="button" class="btn btn-secondary" id="ds-search-clear" style="padding: 7px 10px; font-size: 12px;">Clear</button>
+      </div>
+      <div style="padding: 7px 14px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 12px; color: var(--text-muted);" id="ds-modal-subtitle">
+        Loading table summary...
+      </div>
       <div class="modal-table-wrap" id="ds-modal-body"></div>
     </div>
   </div>
@@ -1098,6 +1209,7 @@
   <script>
     const STORAGE_RIDER_KEY = 'dispute_agent_rider_id';
     const STORAGE_OPS_KEY = 'ops_api_key';
+    const STORAGE_DISMISSED_ALERTS = 'dispute_agent_dismissed_alerts';
 
     let currentView = 'ops';
     let opsFilter = 'pending';
@@ -1233,8 +1345,12 @@
       document.getElementById('tab-ops').classList.toggle('active', view === 'ops');
       document.getElementById('view-rider').classList.toggle('active', view === 'rider');
       document.getElementById('view-ops').classList.toggle('active', view === 'ops');
-      if (view === 'ops') loadOpsCases();
-      else if (currentRider) loadRiderHistory(currentRider.rider_id, { incremental: true });
+      if (view === 'ops') {
+        loadOpsCases();
+        loadOpsMetrics();
+      } else if (currentRider) {
+        loadRiderHistory(currentRider.rider_id, { incremental: true });
+      }
     }
 
     document.getElementById('tab-rider').addEventListener('click', () => switchView('rider'));
@@ -1275,7 +1391,28 @@
       renderWorklist();
     });
 
-    document.getElementById('ops-refresh-btn').addEventListener('click', loadOpsCases);
+    document.getElementById('ops-refresh-btn').addEventListener('click', () => {
+      loadOpsCases();
+      loadOpsMetrics();
+    });
+
+    async function loadOpsMetrics() {
+      try {
+        const res = await opsFetch('/api/ops/metrics');
+        if (!res.ok) return;
+        const m = await res.json();
+        document.getElementById('kpi-ratio-val').textContent = `${m.auto_settled_pct}% Auto · ${m.escalated_pct}% Ops`;
+        document.getElementById('kpi-ratio-sub').textContent = `${m.auto_settled_count} Auto-Paid vs. ${m.escalated_count} Ops Tickets`;
+        document.getElementById('kpi-latency-val').textContent = m.latency_samples > 0 ? `${m.avg_response_latency_sec}s` : '0.00s';
+        document.getElementById('kpi-latency-sub').textContent = `${m.avg_response_latency_ms} ms avg (${m.latency_samples} turns)`;
+        document.getElementById('kpi-failover-val').textContent = String(m.llm_failover_count ?? 0);
+        document.getElementById('kpi-failover-sub').textContent = m.llm_failover_count > 0
+          ? 'Automatic provider recovery events'
+          : 'Zero fallback events recorded';
+      } catch (err) {
+        console.warn('Metrics load failed:', err);
+      }
+    }
 
     async function loadOpsCases() {
       const worklist = document.getElementById('case-worklist');
@@ -1548,6 +1685,7 @@
         }
         await refreshSystemStatus();
         await loadOpsCases();
+        await loadOpsMetrics();
         if (currentRider) await loadRiderHistory(currentRider.rider_id);
       } catch (err) {
         feedback.style.color = 'var(--danger)';
@@ -1557,6 +1695,13 @@
     }
 
     // --- Right Rail: Data Sources Modal ---
+    let activePreviewTable = null;
+    let lastPreviewRows = [];
+    let lastPreviewTotal = 0;
+    let lastPreviewMatched = 0;
+    let dsSearchTimer = null;
+    let dsPreviewReqSeq = 0;
+
     document.querySelectorAll('.ds-row[data-table]').forEach(row => {
       row.addEventListener('click', () => openDataPreview(row.getAttribute('data-table')));
     });
@@ -1567,40 +1712,104 @@
       if (e.target.id === 'ds-modal') e.target.classList.remove('open');
     });
 
-    async function openDataPreview(tableName) {
-      const modal = document.getElementById('ds-modal');
-      const title = document.getElementById('ds-modal-title');
-      const body = document.getElementById('ds-modal-body');
-      title.textContent = `PostgreSQL Table Preview: ${tableName}`;
-      body.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Loading rows...</p>';
-      modal.classList.add('open');
+    function updatePreviewSubtitle(visibleCount, queryText) {
+      const subEl = document.getElementById('ds-modal-subtitle');
+      if (!subEl) return;
+      const trimmed = (queryText || '').trim();
+      if (trimmed) {
+        subEl.textContent = `Showing ${visibleCount} of ${lastPreviewMatched} matching rows (out of ${lastPreviewTotal} total rows)`;
+      } else if (visibleCount < 20) {
+        subEl.textContent = `Showing ${visibleCount} of ${lastPreviewTotal} total rows (use search to verify any record across the full database)`;
+      } else {
+        subEl.textContent = `Showing top 20 of ${lastPreviewTotal} total rows (use search to verify any record across the full database)`;
+      }
+    }
 
+    function renderDataPreviewTable(rows, filterTerm = '') {
+      const body = document.getElementById('ds-modal-body');
+      const needle = (filterTerm || '').trim().toLowerCase();
+      const visibleRows = needle
+        ? (rows || []).filter(r => Object.values(r).some(v => String(v ?? '').toLowerCase().includes(needle)))
+        : (rows || []);
+
+      updatePreviewSubtitle(visibleRows.length, filterTerm);
+
+      if (!visibleRows.length) {
+        body.innerHTML = needle
+          ? `<p style="font-size: 13px; color: var(--text-muted);">No matching rows for "${escapeHtml(filterTerm.trim())}".</p>`
+          : '<p style="font-size: 13px; color: var(--text-muted);">No rows in this table.</p>';
+        return;
+      }
+
+      const cols = Object.keys(visibleRows[0]);
+      let tableHtml = '<table><thead><tr>';
+      cols.forEach(col => { tableHtml += `<th>${escapeHtml(col)}</th>`; });
+      tableHtml += '</tr></thead><tbody>';
+      visibleRows.forEach(r => {
+        tableHtml += '<tr>';
+        cols.forEach(col => { tableHtml += `<td>${escapeHtml(r[col] ?? '—')}</td>`; });
+        tableHtml += '</tr>';
+      });
+      tableHtml += '</tbody></table>';
+      body.innerHTML = tableHtml;
+    }
+
+    async function fetchDataPreviewRows(tableName, queryStr = '') {
+      const body = document.getElementById('ds-modal-body');
+      const reqId = ++dsPreviewReqSeq;
+      const qParam = queryStr.trim() ? `?q=${encodeURIComponent(queryStr.trim())}` : '';
       try {
-        const res = await opsFetch(`/api/ops/data-preview/${encodeURIComponent(tableName)}`);
+        const res = await opsFetch(`/api/ops/data-preview/${encodeURIComponent(tableName)}${qParam}`);
+        if (reqId !== dsPreviewReqSeq) return;
         if (!res.ok) {
           body.innerHTML = `<p style="color: var(--danger); font-size: 13px;">Unable to load table (HTTP ${res.status}).</p>`;
           return;
         }
         const data = await res.json();
-        const rows = data.rows || [];
-        if (!rows.length) {
-          body.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">No rows in this table.</p>';
-          return;
-        }
-        const cols = Object.keys(rows[0]);
-        let tableHtml = '<table><thead><tr>';
-        cols.forEach(col => { tableHtml += `<th>${escapeHtml(col)}</th>`; });
-        tableHtml += '</tr></thead><tbody>';
-        rows.forEach(r => {
-          tableHtml += '<tr>';
-          cols.forEach(col => { tableHtml += `<td>${escapeHtml(r[col] ?? '—')}</td>`; });
-          tableHtml += '</tr>';
-        });
-        tableHtml += '</tbody></table>';
-        body.innerHTML = tableHtml;
+        lastPreviewRows = data.rows || [];
+        lastPreviewTotal = data.total_count ?? lastPreviewRows.length;
+        lastPreviewMatched = data.matched_count ?? lastPreviewRows.length;
+        renderDataPreviewTable(lastPreviewRows, document.getElementById('ds-search-input').value);
       } catch (err) {
+        if (reqId !== dsPreviewReqSeq) return;
         body.innerHTML = `<p style="color: var(--danger); font-size: 13px;">${escapeHtml(err.message)}</p>`;
       }
+    }
+
+    document.getElementById('ds-search-input').addEventListener('input', (e) => {
+      if (!activePreviewTable) return;
+      const val = e.target.value || '';
+      renderDataPreviewTable(lastPreviewRows, val);
+      clearTimeout(dsSearchTimer);
+      dsSearchTimer = setTimeout(() => {
+        fetchDataPreviewRows(activePreviewTable, val);
+      }, 180);
+    });
+
+    document.getElementById('ds-search-clear').addEventListener('click', () => {
+      const searchEl = document.getElementById('ds-search-input');
+      searchEl.value = '';
+      if (activePreviewTable) fetchDataPreviewRows(activePreviewTable, '');
+      searchEl.focus();
+    });
+
+    async function openDataPreview(tableName) {
+      const modal = document.getElementById('ds-modal');
+      const title = document.getElementById('ds-modal-title');
+      const subEl = document.getElementById('ds-modal-subtitle');
+      const body = document.getElementById('ds-modal-body');
+      const searchEl = document.getElementById('ds-search-input');
+      activePreviewTable = tableName;
+      lastPreviewRows = [];
+      lastPreviewTotal = 0;
+      lastPreviewMatched = 0;
+      searchEl.value = '';
+      title.textContent = `PostgreSQL Table Preview: ${tableName}`;
+      if (subEl) subEl.textContent = 'Loading table summary...';
+      body.innerHTML = '<p style="font-size: 13px; color: var(--text-muted);">Loading rows...</p>';
+      modal.classList.add('open');
+      searchEl.focus();
+      await fetchDataPreviewRows(tableName, '');
     }
 
     // --- VIEW 2: RIDER PORTAL ---
@@ -1686,6 +1895,11 @@
       renderedReceiptKeys = new Set();
       localStorage.removeItem(STORAGE_RIDER_KEY);
       document.getElementById('chat-thread').innerHTML = '';
+      const bannerWrap = document.getElementById('resolution-banner-wrap');
+      if (bannerWrap) {
+        bannerWrap.innerHTML = '';
+        bannerWrap.classList.remove('visible');
+      }
       document.getElementById('rider-app-view').style.display = 'none';
       document.getElementById('rider-login-view').style.display = 'flex';
       document.getElementById('login-identifier').value = '';
@@ -1719,6 +1933,11 @@
       renderedMsgKeys = new Set();
       renderedReceiptKeys = new Set();
       document.getElementById('chat-thread').innerHTML = '';
+      const bannerWrap = document.getElementById('resolution-banner-wrap');
+      if (bannerWrap) {
+        bannerWrap.innerHTML = '';
+        bannerWrap.classList.remove('visible');
+      }
       if (currentRider) {
         await loadRiderHistory(currentRider.rider_id, { incremental: false });
       }
@@ -1747,6 +1966,7 @@
               const reData = await reRes.json();
               renderRiderThreads(reData.threads || []);
               renderRiderTickets(reData.tickets || []);
+              renderResolutionBanner(riderId, reData.resolved_disputes || []);
               syncChatMessages(reData.messages || [], reData.payouts || [], false);
               return;
             }
@@ -1755,6 +1975,7 @@
 
         renderRiderThreads(serverThreads);
         renderRiderTickets(data.tickets || []);
+        renderResolutionBanner(riderId, data.resolved_disputes || []);
         syncChatMessages(data.messages || [], data.payouts || [], incremental);
       } catch (err) {
         console.error('Error loading rider history:', err);
@@ -1807,6 +2028,72 @@
         });
         list.appendChild(card);
       });
+    }
+
+    function getDismissedAlerts() {
+      try {
+        const raw = localStorage.getItem(STORAGE_DISMISSED_ALERTS);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? new Set(parsed) : new Set();
+      } catch {
+        return new Set();
+      }
+    }
+
+    function dismissResolutionAlert(alertKey) {
+      const dismissed = getDismissedAlerts();
+      dismissed.add(alertKey);
+      localStorage.setItem(STORAGE_DISMISSED_ALERTS, JSON.stringify(Array.from(dismissed)));
+    }
+
+    function renderResolutionBanner(riderId, resolvedDisputes) {
+      const wrap = document.getElementById('resolution-banner-wrap');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      const dismissed = getDismissedAlerts();
+      const activeAlerts = (resolvedDisputes || []).filter(d => {
+        const key = `${riderId}:${d.dispute_id}:${d.status}`;
+        return (d.status === 'APPROVED' || d.status === 'REJECTED') && !dismissed.has(key);
+      });
+
+      if (!activeAlerts.length) {
+        wrap.classList.remove('visible');
+        return;
+      }
+
+      activeAlerts.forEach(d => {
+        const alertKey = `${riderId}:${d.dispute_id}:${d.status}`;
+        const approved = d.status === 'APPROVED';
+        const row = document.createElement('div');
+        row.className = `res-alert ${approved ? 'approved' : 'rejected'}`;
+
+        const msgSpan = document.createElement('span');
+        if (approved) {
+          const amtText = d.amount !== null && d.amount !== undefined ? `₹${d.amount}` : 'Payout';
+          const refText = d.payout_ref || 'PaySwift';
+          msgSpan.textContent = `Dispute #${d.dispute_id} Approved: ${amtText} credited via PaySwift (Ref: ${refText}).`;
+        } else {
+          const noteText = d.admin_note || 'Does not meet payout policy';
+          msgSpan.textContent = `Dispute #${d.dispute_id} Reviewed & Closed: ${noteText}.`;
+        }
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'res-alert-close';
+        closeBtn.setAttribute('aria-label', 'Dismiss resolution notice');
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', () => {
+          dismissResolutionAlert(alertKey);
+          row.remove();
+          if (!wrap.children.length) wrap.classList.remove('visible');
+        });
+
+        row.appendChild(msgSpan);
+        row.appendChild(closeBtn);
+        wrap.appendChild(row);
+      });
+
+      wrap.classList.add('visible');
     }
 
     function renderRiderTickets(tickets) {
@@ -2050,9 +2337,16 @@
     });
 
     document.querySelectorAll('.chip-btn').forEach(chip => {
-      chip.addEventListener('click', () => {
-        document.getElementById('chat-input').value = chip.getAttribute('data-text') || '';
-        document.getElementById('chat-input').focus();
+      chip.addEventListener('click', async () => {
+        if (isStreamingChat) return;
+        const targetRider = chip.getAttribute('data-rider');
+        const presetText = chip.getAttribute('data-text') || '';
+        if (targetRider && (!currentRider || currentRider.rider_id !== targetRider)) {
+          await performRiderLogin(targetRider);
+        }
+        const inputEl = document.getElementById('chat-input');
+        inputEl.value = presetText;
+        inputEl.focus();
       });
     });
 
@@ -2062,6 +2356,7 @@
       setInterval(refreshSystemStatus, 15000);
       loadDemoRiders();
       loadOpsCases();
+      loadOpsMetrics();
 
       const savedRiderId = localStorage.getItem(STORAGE_RIDER_KEY);
       if (savedRiderId) {

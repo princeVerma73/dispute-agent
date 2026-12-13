@@ -12,6 +12,7 @@ from functools import lru_cache
 from datetime import date, timedelta
 from typing import Any, Optional, List
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.prebuilt import create_react_agent
 
 from app.agent.prompts import build_system_prompt
@@ -23,6 +24,26 @@ from app.db.session import SessionLocal
 from app.db.models import Rider, ConversationMessage
 
 logger = logging.getLogger(__name__)
+
+
+class _FailoverTracker(BaseCallbackHandler):
+    """Records transient LLM provider errors and fallback model metadata per turn."""
+
+    def __init__(self) -> None:
+        self.errors: List[str] = []
+        self.models_seen: List[str] = []
+
+    def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
+        self.errors.append(type(error).__name__)
+
+    def on_llm_end(self, response: Any, **kwargs: Any) -> None:
+        try:
+            llm_out = getattr(response, "llm_output", None) or {}
+            model_name = llm_out.get("model_name") or llm_out.get("model")
+            if model_name and str(model_name) not in self.models_seen:
+                self.models_seen.append(str(model_name))
+        except Exception:
+            pass
 
 
 def _flatten_content(content: Any) -> str:
@@ -193,8 +214,26 @@ def process_dispute_message(
     # 7. Execute agent loop (with recursion_limit=14, up to 2 attempts)
     last_err = None
     for attempt in range(2):
+        tracker = _FailoverTracker()
         try:
-            output = agent_executor.invoke({"messages": messages}, config={"recursion_limit": 14})
+            output = agent_executor.invoke(
+                {"messages": messages},
+                config={"recursion_limit": 14, "callbacks": [tracker]},
+            )
+            if tracker.errors:
+                models_used = list(tracker.models_seen)
+                for msg_item in output.get("messages", []):
+                    meta = getattr(msg_item, "response_metadata", None) or {}
+                    m_name = meta.get("model_name") or meta.get("model")
+                    if m_name and str(m_name) not in models_used:
+                        models_used.append(str(m_name))
+                record_trace(
+                    clean_rider_id,
+                    "decision",
+                    "llm_failover",
+                    {"errors": tracker.errors, "attempt": attempt + 1},
+                    {"models_used": models_used},
+                )
             raw_reply = output["messages"][-1].content
             reply = _flatten_content(raw_reply)
             record_trace(clean_rider_id, "reply", "agent_reply", {"attempt": attempt + 1}, reply)

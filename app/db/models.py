@@ -48,6 +48,8 @@ class OpsDispute(Base):
     amount = Column(Float, nullable=True)  # in rupees, null for escalations
     reason = Column(Text)
     status = Column(String, default="PENDING")  # 'PENDING', 'APPROVED', 'REJECTED'
+    payout_ref = Column(String, nullable=True)
+    admin_note = Column(Text, nullable=True)
     created_at = Column(String)
 
 class TraceStep(Base):
@@ -87,3 +89,9 @@ def init_db():
             msg_cols = {col["name"] for col in inspector.get_columns("conversation_messages")}
             if "thread_id" not in msg_cols:
                 conn.execute(text("ALTER TABLE conversation_messages ADD COLUMN thread_id VARCHAR"))
+        if "ops_disputes" in table_names:
+            ops_cols = {col["name"] for col in inspector.get_columns("ops_disputes")}
+            if "payout_ref" not in ops_cols:
+                conn.execute(text("ALTER TABLE ops_disputes ADD COLUMN payout_ref VARCHAR"))
+            if "admin_note" not in ops_cols:
+                conn.execute(text("ALTER TABLE ops_disputes ADD COLUMN admin_note TEXT"))

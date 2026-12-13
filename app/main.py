@@ -455,17 +455,23 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
 
         trace_decisions = db.query(TraceStep).filter(
             TraceStep.rider_id == canon_id,
-            TraceStep.type == "decision",
-            TraceStep.name.in_(["ops_approved", "ops_rejected"]),
+            TraceStep.type.in_(["decision", "tool_call"]),
+            TraceStep.name.in_(["ops_approved", "ops_rejected", "settle_owed"]),
         ).order_by(TraceStep.id.desc()).all()
 
         approved_refs: Dict[str, str] = {}
         rejected_notes: Dict[str, str] = {}
+        citations_by_key: Dict[str, Dict[str, Any]] = {}
         for ts in trace_decisions:
             try:
                 inp = json.loads(ts.input) if ts.input else {}
             except Exception:
                 inp = {}
+            if ts.name == "settle_owed" and isinstance(inp, dict):
+                for cit in inp.get("citations") or []:
+                    if isinstance(cit, dict) and cit.get("key") and cit["key"] not in citations_by_key:
+                        citations_by_key[cit["key"]] = cit
+                continue
             did = inp.get("dispute_id") if isinstance(inp, dict) else None
             if not did:
                 continue
@@ -619,8 +625,38 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
             else all_messages
         )
 
-        payouts = [
-            {
+        payouts = []
+        for s in settlements:
+            cit = citations_by_key.get(s.key)
+            if not cit:
+                if s.kind == "incentive":
+                    day_part = s.key.split(":", 1)[1] if ":" in s.key else (s.paid_on or "")
+                    cit = {
+                        "key": s.key,
+                        "source_table": f"trips:{day_part} (>=12/12 orders)",
+                        "calculation": f">= 12 orders threshold -> ₹{float(s.amount or 0):.2f}",
+                        "policy_ref": "Policy §3.1 Daily Incentive",
+                        "ledger_status": f"UNSETTLED -> {str(s.status or 'paid').upper()} via PaySwift",
+                    }
+                elif s.kind == "duplicate_penalty":
+                    tid_part = s.key.split(":", 1)[1] if ":" in s.key else s.key
+                    cit = {
+                        "key": s.key,
+                        "source_table": f"trips:{tid_part}",
+                        "calculation": f"Duplicate penalty refund -> ₹{float(s.amount or 0):.2f}",
+                        "policy_ref": "Policy §4.1 Duplicate Cancellation Penalty",
+                        "ledger_status": f"UNSETTLED -> {str(s.status or 'paid').upper()} via PaySwift",
+                    }
+                else:
+                    tid_part = s.key.split(":", 1)[1] if ":" in s.key else s.key
+                    cit = {
+                        "key": s.key,
+                        "source_table": f"trips:{tid_part}",
+                        "calculation": f"Verified ledger difference -> ₹{float(s.amount or 0):.2f}",
+                        "policy_ref": "Policy §2.1 Surge Underpayment",
+                        "ledger_status": f"UNSETTLED -> {str(s.status or 'paid').upper()} via PaySwift",
+                    }
+            payouts.append({
                 "key": s.key,
                 "kind": s.kind,
                 "amount": s.amount,
@@ -629,9 +665,8 @@ def get_rider_history(rider_id: str, thread_id: Optional[str] = None):
                 "ref": s.ref,
                 "paid_on": s.paid_on,
                 "created_at": s.created_at,
-            }
-            for s in settlements
-        ]
+                "citation": cit,
+            })
 
         payload = {
             "rider": _serialize_rider(rider),
@@ -659,6 +694,47 @@ def _invoke_agent(msg: MessageRequest, norm_thread: str) -> str:
     return process_dispute_message(**kwargs)
 
 
+def _collect_turn_citations(rider_id: str, since_trace_id: int) -> List[Dict[str, Any]]:
+    """Collect structured settle_owed citations emitted after `since_trace_id` for a rider."""
+    db = SessionLocal()
+    citations: List[Dict[str, Any]] = []
+    try:
+        steps = db.query(TraceStep).filter(
+            TraceStep.rider_id == rider_id,
+            TraceStep.id > since_trace_id,
+            TraceStep.name == "settle_owed",
+        ).order_by(TraceStep.id.asc()).all()
+        for st in steps:
+            if not st.input:
+                continue
+            try:
+                inp = json.loads(st.input)
+            except Exception:
+                continue
+            if isinstance(inp, dict):
+                for cit in inp.get("citations") or []:
+                    if isinstance(cit, dict):
+                        citations.append(cit)
+    except Exception:
+        pass
+    finally:
+        db.close()
+    return citations
+
+
+def _latest_trace_id_for_rider(rider_id: str) -> int:
+    db = SessionLocal()
+    try:
+        latest = db.query(TraceStep.id).filter(
+            TraceStep.rider_id == rider_id
+        ).order_by(TraceStep.id.desc()).first()
+        return int(latest[0]) if latest else 0
+    except Exception:
+        return 0
+    finally:
+        db.close()
+
+
 @app.post("/messages")
 @app.post("/api/chat")
 def receive_message(msg: MessageRequest):
@@ -673,12 +749,14 @@ def receive_message(msg: MessageRequest):
     norm_thread = _normalize_thread_id(msg.thread_id)
     cached = _claim_incoming_message(msg, canonical_rid, norm_thread)
     if cached is not None:
-        return {"reply": cached}
+        return {"reply": cached, "citations": []}
 
+    since_id = _latest_trace_id_for_rider(canonical_rid)
     try:
         ai_reply = _invoke_agent(msg, norm_thread)
         _persist_turn_reply(msg, canonical_rid, norm_thread, ai_reply)
-        return {"reply": ai_reply}
+        citations = _collect_turn_citations(canonical_rid, since_id)
+        return {"reply": ai_reply, "citations": citations}
     except Exception as e:
         logger.error(f"Error handling message {msg.message_id}: {e}", exc_info=True)
         _release_message_claim(msg.message_id)
@@ -702,19 +780,8 @@ def stream_chat_message(msg: MessageRequest):
             yield _sse_format("done", {"reply": cached, "thread_id": norm_thread, "dedup": True})
             return
 
-        # Snapshot current max TraceStep id for this rider so we can surface real tool stages
-        last_trace_id = 0
-        snap_db = SessionLocal()
-        try:
-            latest = snap_db.query(TraceStep.id).filter(
-                TraceStep.rider_id == canonical_rid
-            ).order_by(TraceStep.id.desc()).first()
-            if latest:
-                last_trace_id = latest[0]
-        except Exception:
-            pass
-        finally:
-            snap_db.close()
+        start_trace_id = _latest_trace_id_for_rider(canonical_rid)
+        last_trace_id = start_trace_id
 
         result_box: Dict[str, Any] = {}
         done_event = threading.Event()
@@ -773,6 +840,7 @@ def stream_chat_message(msg: MessageRequest):
             return
 
         ai_reply = result_box.get("reply", "")
+        citations = _collect_turn_citations(canonical_rid, start_trace_id)
         tokens = re.findall(r"\S+\s*", ai_reply) or [ai_reply]
         for chunk in tokens:
             yield _sse_format("token", {"delta": chunk})
@@ -783,6 +851,7 @@ def stream_chat_message(msg: MessageRequest):
             "thread_id": norm_thread,
             "rider_msg_id": result_box.get("rider_msg_id"),
             "agent_msg_id": result_box.get("agent_msg_id"),
+            "citations": citations,
         })
 
     return StreamingResponse(
@@ -1182,14 +1251,9 @@ def reject_ops_dispute(dispute_id: str, body: Optional[RejectRequest] = Body(def
     return res
 
 
-@app.post("/reset")
-def reset_runtime_state():
-    """Resets runtime tables and settlements only when ALLOW_RESET=1 (otherwise 403)."""
-    if os.environ.get("ALLOW_RESET") != "1":
-        raise HTTPException(status_code=403, detail="Reset is disabled in this environment.")
-
+def _clear_runtime_state() -> Dict[str, Any]:
+    """Clear settlements, ops disputes, chat messages, and trace steps while preserving base dataset."""
     new_salt = set_idempotency_salt()
-
     db = SessionLocal()
     try:
         db.query(ConversationMessage).delete()
@@ -1201,7 +1265,24 @@ def reset_runtime_state():
         return {
             "status": "reset",
             "salt": new_salt,
-            "message": "Runtime state and settlements cleared successfully."
+            "message": "Runtime state and settlements cleared successfully.",
         }
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
+
+
+@app.post("/api/demo/reset", dependencies=[Depends(verify_ops_key)])
+def reset_demo_state():
+    """One-click demo reset: clears runtime state while preserving seeded riders, trips, and payout_lines."""
+    return _clear_runtime_state()
+
+
+@app.post("/reset")
+def reset_runtime_state():
+    """Resets runtime tables and settlements only when ALLOW_RESET=1 (otherwise 403)."""
+    if os.environ.get("ALLOW_RESET") != "1":
+        raise HTTPException(status_code=403, detail="Reset is disabled in this environment.")
+    return _clear_runtime_state()

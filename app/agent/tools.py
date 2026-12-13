@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 import logging
 from datetime import datetime, timezone
-from typing import Any, List
+from typing import Any, Dict, List, Optional
 
 from langchain_core.tools import tool
 
@@ -71,6 +71,69 @@ def build_tools(ctx: RequestContext) -> List[Any]:
     """
     rider_id = ctx.rider_id
     today_ist = ctx.today_ist
+
+    def _build_finding_citation(
+        db,
+        finding: Finding,
+        ledger_status: str,
+        completed_count: Optional[int] = None,
+        trip_obj: Any = None,
+        trip_lines: Optional[List[Any]] = None,
+    ) -> Dict[str, Any]:
+        """Build structured ledger & policy evidence citation for a finding."""
+        if finding.kind == "incentive":
+            day_str = finding.date or (finding.key.split(":", 1)[1] if ":" in finding.key else "")
+            if completed_count is None and day_str:
+                completed_count = db.query(Trip).filter(
+                    Trip.rider_id == rider_id,
+                    Trip.date == day_str,
+                    Trip.status == "completed",
+                ).count()
+            cnt = int(completed_count or 0)
+            return {
+                "key": finding.key,
+                "source_table": f"trips:{day_str} ({cnt}/12 orders)",
+                "calculation": f"{cnt} orders >= 12 threshold -> ₹{float(finding.amount):.2f}",
+                "policy_ref": "Policy §3.1 Daily Incentive",
+                "ledger_status": ledger_status,
+            }
+
+        tid = finding.trip_id or (finding.key.split(":", 1)[1] if ":" in finding.key else "")
+        if trip_obj is None and tid:
+            trip_obj = db.query(Trip).filter(Trip.trip_id == tid, Trip.rider_id == rider_id).first()
+        if trip_lines is None and tid:
+            trip_lines = db.query(PayoutLine).filter(PayoutLine.trip_id == tid, PayoutLine.rider_id == rider_id).all()
+
+        if finding.kind == "duplicate_penalty":
+            pen_count = len([
+                ln for ln in (trip_lines or [])
+                if (getattr(ln, "category", "") == "cancellation_penalty" or getattr(ln, "amount", 0) < 0)
+            ])
+            return {
+                "key": finding.key,
+                "source_table": f"trips:{tid}",
+                "calculation": f"{pen_count} penalty lines (expected 1) -> Refund ₹{float(finding.amount):.2f}",
+                "policy_ref": "Policy §4.1 Duplicate Cancellation Penalty",
+                "ledger_status": ledger_status,
+            }
+
+        exp_val = float(finding.amount)
+        paid_val = 0.0
+        surge_val = 1.0
+        if trip_obj is not None:
+            summary = audit_trip(trip_obj, trip_lines or [])
+            exp_val = float(summary.expected)
+            paid_val = float(summary.paid)
+            surge_val = float(getattr(trip_obj, "surge_multiplier", 1.0) or 1.0)
+
+        policy_ref = "Policy §2.1 Surge Underpayment" if surge_val > 1.0 else "Policy §1.1 Base Fare Underpayment"
+        return {
+            "key": finding.key,
+            "source_table": f"trips:{tid}",
+            "calculation": f"Expected ₹{exp_val:.2f} - Paid ₹{paid_val:.2f} = ₹{float(finding.amount):.2f}",
+            "policy_ref": policy_ref,
+            "ledger_status": ledger_status,
+        }
 
     @tool
     def inspect_trip(trip_id: str) -> str:
@@ -169,6 +232,11 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             finding_keys = [f.key for f in day_audit.all_findings]
             settlements = db.query(Settlement).filter(Settlement.key.in_(finding_keys)).all() if finding_keys else []
             settlements_map = {s.key: s.status for s in settlements}
+            trips_by_id = {t.trip_id: t for t in trips}
+            lines_by_trip: Dict[str, List[Any]] = {}
+            for ln in ledger:
+                if getattr(ln, "trip_id", None):
+                    lines_by_trip.setdefault(ln.trip_id, []).append(ln)
 
             lines = [
                 f"Audit for Date: {target_date}",
@@ -178,16 +246,37 @@ def build_tools(ctx: RequestContext) -> List[Any]:
                 f"Daily Incentive Paid: {'Yes' if day_audit.incentive_paid else 'No'}",
             ]
 
+            citations: List[Dict[str, Any]] = []
             if day_audit.all_findings:
                 lines.append(f"Discrepancies Found ({len(day_audit.all_findings)} items, Total Owed: ₹{day_audit.total_owed()}):")
                 for f in day_audit.all_findings:
                     s_status = settlements_map.get(f.key, "Not settled")
-                    lines.append(f"- [{f.key}] {f.description} (Settlement Status: {s_status})")
+                    l_status = "UNSETTLED" if s_status == "Not settled" else s_status.upper()
+                    cit = _build_finding_citation(
+                        db,
+                        f,
+                        ledger_status=l_status,
+                        completed_count=day_audit.completed_count,
+                        trip_obj=trips_by_id.get(f.trip_id) if f.trip_id else None,
+                        trip_lines=lines_by_trip.get(f.trip_id) if f.trip_id else None,
+                    )
+                    citations.append(cit)
+                    lines.append(
+                        f"- [{f.key}] {f.description} (Settlement Status: {s_status}) | "
+                        f"source_table={cit['source_table']} | calculation={cit['calculation']} | "
+                        f"policy_ref={cit['policy_ref']} | ledger_status={cit['ledger_status']}"
+                    )
             else:
                 lines.append("Discrepancies Found: None (All trips and incentives correctly paid).")
 
             output = "\n".join(lines)
-            record_trace(rider_id, "tool_call", "audit_day", {"date_query": date_query, "resolved_date": target_date}, output)
+            record_trace(
+                rider_id,
+                "tool_call",
+                "audit_day",
+                {"date_query": date_query, "resolved_date": target_date, "citations": citations},
+                output,
+            )
             return output
         except Exception as e:
             logger.error(f"Error in audit_day for {date_query}: {e}", exc_info=True)
@@ -300,8 +389,36 @@ def build_tools(ctx: RequestContext) -> List[Any]:
             # Execute settlement via settlement engine (Rules 3, 4, 5)
             settle_res = settle(rider_id, unique_findings, today_ist)
             res_str = settle_res["message"]
-            record_trace(rider_id, "tool_call", "settle_owed", {"day": day, "trip_ids": trip_ids}, res_str)
-            return res_str
+
+            day_result_map = {d["day"]: d["result"] for d in settle_res.get("details", []) if "day" in d}
+            status_text_map = {
+                "PAID": "UNSETTLED -> PAID via PaySwift",
+                "QUEUED": "UNSETTLED -> QUEUED for Ops Approval",
+                "ALREADY_HANDLED": "ALREADY_HANDLED",
+                "FAILED": "UNSETTLED -> FAILED (Escalated to Ops)",
+            }
+            citations: List[Dict[str, Any]] = []
+            citation_lines: List[str] = []
+            for f in unique_findings:
+                f_day = f.date or (f.key.split(":", 1)[1] if f.key.startswith("incentive:") else "")
+                d_res = day_result_map.get(f_day, settle_res.get("result", "PAID"))
+                l_status = status_text_map.get(d_res, d_res)
+                cit = _build_finding_citation(db, f, ledger_status=l_status)
+                citations.append(cit)
+                citation_lines.append(
+                    f"- [{cit['key']}] source_table={cit['source_table']} | calculation={cit['calculation']} | "
+                    f"policy_ref={cit['policy_ref']} | ledger_status={cit['ledger_status']}"
+                )
+
+            full_output = f"{res_str}\nCitations:\n" + "\n".join(citation_lines) if citation_lines else res_str
+            record_trace(
+                rider_id,
+                "tool_call",
+                "settle_owed",
+                {"day": day, "trip_ids": trip_ids, "citations": citations},
+                full_output,
+            )
+            return full_output
         except Exception as e:
             logger.error(f"Error in settle_owed for rider {rider_id}: {e}", exc_info=True)
             res = "FAILED. The payment could not be completed; the case was sent to the ops team."

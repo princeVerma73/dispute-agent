@@ -12,12 +12,12 @@ Delivery riders frequently lose trust and daily earnings due to opaque surge cal
 
 | Dimension | Implemented Guarantees & Verified Benchmarks |
 | :--- | :--- |
-| **Automated Verification** | **106/106** unit & integration tests passing (`pytest`) + **24/24 (100%)** single-turn and multi-turn live LLM evaluation scenarios passing (`evals/run.py` against [data/conversations.json](data/conversations.json)), covering multi-turn pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, and automatic `Groq` $\rightarrow$ `Gemini` `429` failover. |
+| **Automated Verification** | **108/108** unit & integration tests passing (`pytest`) + **24/24 (100%)** single-turn and multi-turn live LLM evaluation scenarios (`evals/run.py` against [data/conversations.json](data/conversations.json)), covering multi-turn pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, and automatic `Groq` $\rightarrow$ `Gemini` `429` failover. |
 | **Benchmark Dataset Scale** | **40** riders (`data/riders.csv`), **3,314** trips (`data/trips.csv`, including **222** metre-to-km anomalies where `distance_km > 100` and **10** duplicate `trip_id` rows), **3,222** payout ledger lines (`data/payout_lines.csv`), and **24** end-to-end conversations (`data/conversations.json`). |
-| **Financial Precision & Guardrails** | Deterministic symmetric half-up rounding (`round_half_up` / `ROUND_HALF_UP` semantics in [calculator.py](app/agent/calculator.py)) with zero LLM-controlled payout amounts, `<= ₹200` auto-settlement ceiling, `1` auto-payout per rider per IST day rate cap, and strict 7-calendar-day IST eligibility window. |
+| **Financial Precision & Guardrails** | Deterministic symmetric half-up rounding (`round_half_up` / `ROUND_HALF_UP` semantics in [calculator.py](app/agent/calculator.py)) with zero LLM-controlled payout amounts, `<= ₹200` auto-settlement ceiling, `1` auto-payout per rider per IST day rate cap, Ops-queue duplicate escalation guard, and strict 7-calendar-day IST eligibility window. |
 | **Concurrency & Idempotency** | Zero duplicate disbursements via PostgreSQL `pg_advisory_xact_lock`, unique incoming `message_id` claim locks, unique `Settlement.key` reservations, and deterministic SHA-1 PaySwift `Idempotency-Key` headers. |
-| **Latency & Caching** | Real-time SSE token streaming (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), `Groq -> Gemini` model fallback chain, and Two-Tier Read Caching (`Redis` with bounded 512-key in-memory `TTLCache` fallback, `15s`/`60s`/`300s` TTLs, and write-through invalidation). |
-| **Auditability & Governance** | Immutable per-turn `TraceStep` execution logs, `OpsDispute` human-in-the-loop approval queue with deterministic math breakdowns, and real-time rider chat synchronization. |
+| **Latency & Caching** | Real-time SSE token streaming (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), batched `1,000`-row bulk seeding ([seed.py](app/db/seed.py)), `Groq -> Gemini` model fallback chain, and Two-Tier Read Caching (`Redis` with bounded 512-key in-memory `TTLCache` fallback, `15s`/`60s`/`300s` TTLs, and write-through invalidation). |
+| **Auditability & Governance** | Immutable per-turn `TraceStep` execution logs (`_FailoverTracker` + `/api/ops/metrics` latency/failover telemetry), structured payout citations (`source_table`, `calculation`, `policy_ref`, `ledger_status`), `OpsDispute` human-in-the-loop approval queue (`payout_ref` & `admin_note`), and real-time rider chat sync. |
 
 ---
 
@@ -25,13 +25,13 @@ Delivery riders frequently lose trust and daily earnings due to opaque surge cal
 
 | Capability | Initial Baseline | Current Production System |
 | :--- | :--- | :--- |
-| **End-to-End Eval & Test Reliability** | `0/24 (0%)` failing due to decommissioned model calls, LangGraph signature mismatches, and unseeded tables. | **`24/24 (100%)`** live HTTP single & multi-turn evals (`data/conversations.json`: pushback, IDOR spoofing defense, webhook retries, IST boundaries, `429` failover) + **`106/106`** automated `pytest` tests passing. |
+| **End-to-End Eval & Test Reliability** | `0/24 (0%)` failing due to decommissioned model calls, LangGraph signature mismatches, and unseeded tables. | **`108/108`** automated `pytest` tests passing + **`24/24 (100%)`** live HTTP single & multi-turn eval scenarios (`data/conversations.json`: pushback, IDOR spoofing defense, webhook retries, IST boundaries, `429` failover). |
 | **Money Movement & Calculation** | LLM-generated plain-text payout promises and model-supplied amounts vulnerable to arithmetic drift and pushback. | **Server-side deterministic engine** ([calculator.py](app/agent/calculator.py), [settlement.py](app/agent/settlement.py)): zero LLM `amount`/`rider_id` inputs, `round_half_up` (`ROUND_HALF_UP` semantics), metre-to-km normalization (`> 100` across 222 rows), duplicate `trip_id` dedupe, 7-day IST window, `<= ₹200` auto-pay & 1/day caps. |
 | **Concurrency & Idempotency** | Parallel tool calls bypassed daily caps; duplicate webhook retries triggered double payouts; sandbox key collisions. | **PostgreSQL `pg_advisory_xact_lock`**, atomic `message_id` claim locks, unique `Settlement.key` reservations, and deterministic SHA-1 PaySwift `Idempotency-Key` headers. |
 | **LLM Availability & Fault Tolerance** | Single-model dependency prone to `400/404` deprecations and `429` daily quota lockouts. | **Multi-provider `.with_fallbacks(...)` chain** (`Groq` $\rightarrow$ `Gemini` automatic `429` failover) + pre-LLM rider validation and graceful Ops escalation on double-failure. |
 | **Response Latency & Caching** | Synchronous full-turn blocking with repeated uncached DB queries. | **Real-time SSE streaming** (`POST /api/chat/stream` with anti-buffering headers) + **Two-Tier Read Cache** (`Redis` / 512-key `TTLCache`, `X-Cache: HIT/MISS`, write-through invalidation). |
-| **Operations & Rider Experience** | Raw API endpoints with basic static queue viewer and no persistent rider portal. | **Dual-role Enterprise Operations Workspace** ([ops-ui/index.html](ops-ui/index.html)): **Admin Case Manager** (3-column worklist, math breakdown, trace audit, clickable table previews, `X-Ops-Key`) + **Rider Portal** (multi-thread chat, optimistic UI, Admin status sync). |
-| **Deployment Readiness** | Missing payment rail service, hardcoded Compose values, and manual table seeding. | **Standalone `payswift/` service + embedded daemon fallback**, non-destructive `init_db()` schema upgrades, CSV auto-seeding (40 riders, 3,314 trips, 3,222 payout lines), and parameterized `docker-compose.yml`. |
+| **Operations & Rider Experience** | Raw API endpoints with basic static queue viewer and no persistent rider portal. | **Dispute Resolution Agent Console** ([ops-ui/index.html](ops-ui/index.html)): **Admin Case Manager** (Live Observability KPI Strip via `/api/ops/metrics`, 3-column worklist, searchable top-20 table previews, `Reset Demo`) + **Rider Portal** (multi-thread chat, auto-switching preset chips, dismissible resolution banner, PaySwift receipt citations, strict script mirroring). |
+| **Deployment Readiness** | Missing payment rail service, hardcoded Compose values, and manual table seeding. | **Standalone `payswift/` service + embedded daemon fallback**, non-destructive `init_db()` schema upgrades, batched `1,000`-row bulk CSV auto-seeding with partial-seed recovery, and parameterized `docker-compose.yml`. |
 
 > For the detailed phase-by-phase engineering retrospective (`0/24` $\rightarrow$ `24/24`), see [docs/improved_stage.md](docs/improved_stage.md).
 
@@ -165,7 +165,7 @@ Services started:
   - Use an IPv4-reachable PostgreSQL connection string (e.g., Supabase Session Pooler URI) for `DATABASE_URL`.
   - Set `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container auto-start (or point to a dedicated PaySwift/payout service).
   - Set `ALLOW_RESET=0` to disable runtime state resets.
-  - Set `OPS_API_KEY` to protect `/ops/*`, `/api/ops/*`, and `/trace/*` endpoints via the `X-Ops-Key` header.
+  - Set `OPS_API_KEY` to protect `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*` endpoints via the `X-Ops-Key` header.
 
 ---
 
@@ -179,15 +179,15 @@ Services started:
 | `GOOGLE_API_KEY` | At least 1 LLM key | — | Google Gemini API key for `gemini-2.5-flash` fallback. |
 | `LLM_ORDER` | No | `groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash` | Comma-separated `provider:model` fallback priority list. |
 | `REDIS_URL` | No | `""` | Optional Redis connection URL for distributed read caching (falls back to bounded 512-key in-memory `TTLCache`). |
-| `OPS_API_KEY` | No (Prod recommended) | `""` | Optional shared secret enforced via `X-Ops-Key` header on `/ops/*`, `/api/ops/*`, and `/trace/*`. |
-| `ALLOW_RESET` | No | `0` | Set to `1` in local/staging test environments to enable `POST /reset`. |
+| `OPS_API_KEY` | No (Prod recommended) | `""` | Optional shared secret enforced via `X-Ops-Key` header on `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*`. |
+| `ALLOW_RESET` | No | `0` | Set to `1` in local/staging test environments to enable `POST /reset` (`POST /api/demo/reset` uses `X-Ops-Key`). |
 
 ---
 
 ## Verification & Evaluation Suites
 
 ```powershell
-# Run all 106 unit, concurrency, cache, and API hardening tests
+# Run all 108 unit, concurrency, cache, citation, reset, and API hardening tests
 .\.venv\Scripts\python.exe -m pytest -v
 
 # Run all 24 single-turn & multi-turn live LLM scenarios in data/conversations.json

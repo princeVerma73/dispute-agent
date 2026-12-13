@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dispute Resolution Desk — Payout Operations Console</title>
+  <title>Dispute Resolution Agent — Autonomous Rider Payout &amp; Ops Escalation Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -932,8 +932,8 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">Dispute Resolution Desk</div>
-        <div class="brand-subtitle">Payout Operations Console</div>
+        <div class="brand-title">Dispute Resolution Agent</div>
+        <div class="brand-subtitle">Autonomous Rider Payout &amp; Ops Escalation Console</div>
       </div>
     </div>
 
@@ -956,6 +956,7 @@
         <span class="status-dot ok" id="dot-cache"></span><span id="cache-label">Cache: Memory · 0%</span>
       </span>
       <button type="button" class="btn btn-secondary" id="ops-key-btn" style="padding: 5px 10px; font-size: 12px;">Ops Key</button>
+      <button type="button" class="btn btn-secondary" id="reset-demo-btn" style="padding: 5px 10px; font-size: 12px;" title="Clear settlements, Ops tickets, chats, and traces back to UNSETTLED">Reset Demo</button>
     </div>
   </header>
 
@@ -1156,7 +1157,7 @@
           <div style="display: flex; align-items: center; gap: 10px;">
             <div class="avatar-circle" style="width: 34px; height: 34px; font-size: 12px;">DR</div>
             <div>
-              <div style="font-weight: 700; font-size: 14px;">Dispute Resolution Desk</div>
+              <div style="font-weight: 700; font-size: 14px;">Dispute Resolution Agent</div>
               <div style="font-size: 11.5px; color: var(--success); font-weight: 500;" id="chat-status-line">Online · Policy &amp; PaySwift Synced</div>
             </div>
           </div>
@@ -1363,6 +1364,55 @@
         if (next.trim()) sessionStorage.setItem(STORAGE_OPS_KEY, next.trim());
         else sessionStorage.removeItem(STORAGE_OPS_KEY);
         loadOpsCases();
+        loadOpsMetrics();
+      }
+    });
+
+    document.getElementById('reset-demo-btn').addEventListener('click', async () => {
+      if (isStreamingChat) return;
+      if (!confirm('Reset all settlements, Ops cases, chat threads, and traces back to UNSETTLED? Base riders, trips, and payout lines will be preserved.')) {
+        return;
+      }
+      const btn = document.getElementById('reset-demo-btn');
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Resetting...';
+      try {
+        const res = await opsFetch('/api/demo/reset', { method: 'POST' });
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson.detail) detail = errJson.detail;
+          } catch {}
+          alert(`Reset failed: ${detail}`);
+          return;
+        }
+        localStorage.removeItem(STORAGE_DISMISSED_ALERTS);
+        localDraftThreads = [];
+        activeThreadId = 'default';
+        renderedMsgKeys = new Set();
+        renderedReceiptKeys = new Set();
+        selectedCaseId = null;
+        document.getElementById('chat-thread').innerHTML = '';
+        const statusLine = document.getElementById('chat-status-line');
+        if (statusLine) statusLine.textContent = 'Online · Policy & PaySwift Synced';
+        const bannerWrap = document.getElementById('resolution-banner-wrap');
+        if (bannerWrap) {
+          bannerWrap.innerHTML = '';
+          bannerWrap.classList.remove('visible');
+        }
+        await refreshSystemStatus();
+        await loadOpsCases();
+        await loadOpsMetrics();
+        if (currentRider) {
+          await loadRiderHistory(currentRider.rider_id, { incremental: false });
+        }
+      } catch (err) {
+        alert('Reset failed: ' + (err.message || 'Unknown error'));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
       }
     });
 
@@ -1374,6 +1424,9 @@
         document.querySelectorAll('.ws-panel').forEach(p => {
           p.classList.toggle('active', p.id === `ws-panel-${target}`);
         });
+        if (target === 'action') {
+          defaultSelectApproveOption();
+        }
       });
     });
 
@@ -1595,6 +1648,19 @@
       }
     }
 
+    function defaultSelectApproveOption() {
+      selectedResolution = 'approve';
+      const optApprove = document.getElementById('opt-approve');
+      const optReject = document.getElementById('opt-reject');
+      if (!optApprove || !optReject) return;
+      const radioApprove = optApprove.querySelector('input[type="radio"]');
+      const radioReject = optReject.querySelector('input[type="radio"]');
+      optApprove.classList.add('selected');
+      optReject.classList.remove('selected');
+      if (radioApprove) radioApprove.checked = true;
+      if (radioReject) radioReject.checked = false;
+    }
+
     function renderActionPanel(c) {
       const container = document.getElementById('action-content');
       if (c.status !== 'PENDING') {
@@ -1648,6 +1714,8 @@
         radioReject.checked = choice === 'reject';
       };
 
+      defaultSelectApproveOption();
+
       optApprove.addEventListener('click', () => updateChoice('approve'));
       optReject.addEventListener('click', () => updateChoice('reject'));
       document.getElementById('reject-reason-input').addEventListener('click', (e) => {
@@ -1661,8 +1729,11 @@
     async function submitResolution(caseId) {
       const btn = document.getElementById('submit-resolution-btn');
       const feedback = document.getElementById('action-feedback');
-      btn.disabled = true;
-      feedback.textContent = 'Submitting...';
+      if (btn) btn.disabled = true;
+      if (feedback) {
+        feedback.style.color = 'var(--text-muted)';
+        feedback.textContent = 'Submitting...';
+      }
 
       try {
         const endpoint = selectedResolution === 'approve'
@@ -1676,21 +1747,39 @@
         }
 
         const res = await opsFetch(endpoint, fetchOpts);
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = {};
+        }
         if (!res.ok) {
-          feedback.style.color = 'var(--danger)';
-          feedback.textContent = data.detail || `Error HTTP ${res.status}`;
-          btn.disabled = false;
+          if (feedback) {
+            feedback.style.color = 'var(--danger)';
+            feedback.textContent = data.detail || `Error HTTP ${res.status}`;
+          }
           return;
+        }
+        if (feedback) {
+          feedback.style.color = 'var(--success)';
+          feedback.textContent = data.message || 'Resolution submitted.';
         }
         await refreshSystemStatus();
         await loadOpsCases();
         await loadOpsMetrics();
         if (currentRider) await loadRiderHistory(currentRider.rider_id);
       } catch (err) {
-        feedback.style.color = 'var(--danger)';
-        feedback.textContent = err.message;
-        btn.disabled = false;
+        if (feedback) {
+          feedback.style.color = 'var(--danger)';
+          feedback.textContent = err.message || 'Submission failed.';
+        }
+      } finally {
+        const liveBtn = document.getElementById('submit-resolution-btn');
+        const liveFeedback = document.getElementById('action-feedback');
+        if (liveBtn) liveBtn.disabled = false;
+        if (liveFeedback && liveFeedback.textContent === 'Submitting...') {
+          liveFeedback.textContent = '';
+        }
       }
     }
 
@@ -2191,10 +2280,19 @@
         renderedReceiptKeys.add(rKey);
         const wrap = document.createElement('div');
         wrap.className = 'bubble-wrap agent';
+        const c = p.citation || null;
+        const citationHtml = c ? `
+          <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); display: grid; gap: 3px; font-size: 11.5px; color: var(--text-muted);">
+            <div><span class="badge badge-neutral" style="font-size: 10.5px; margin-right: 4px;">${escapeHtml(c.policy_ref || 'Policy')}</span><code>${escapeHtml(c.source_table || p.key)}</code></div>
+            <div><strong>Math:</strong> ${escapeHtml(c.calculation || '')}</div>
+            <div><strong>Ledger:</strong> ${escapeHtml(c.ledger_status || 'PAID via PaySwift')}</div>
+          </div>
+        ` : '';
         wrap.innerHTML = `
           <div class="receipt-card">
             <strong>PaySwift Payout Receipt</strong><br>
             • ${escapeHtml(p.key)}: ${escapeHtml(formatRupees(p.amount))} (Ref: ${escapeHtml(p.ref || 'PaySwift')})
+            ${citationHtml}
           </div>
         `;
         thread.appendChild(wrap);
@@ -2309,6 +2407,7 @@
         if (isRes) liveBubble.classList.add('resolution-card');
         liveBubble.innerHTML = formatSafeMessage(resolvedText);
         liveTime.textContent = formatTime(new Date().toISOString());
+        if (statusLine) statusLine.textContent = 'Online · Policy & PaySwift Synced';
 
         const tickEl = optRiderEl.querySelector('.double-check');
         if (tickEl) tickEl.textContent = '✓✓';
@@ -2325,9 +2424,9 @@
         liveBubble.innerHTML = formatSafeMessage('Connection error while verifying dispute. Please try again.');
       } finally {
         isStreamingChat = false;
-        sendBtn.disabled = false;
-        statusLine.textContent = 'Online · Policy & PaySwift Synced';
-        input.focus();
+        if (sendBtn) sendBtn.disabled = false;
+        if (statusLine) statusLine.textContent = 'Online · Policy & PaySwift Synced';
+        if (input) input.focus();
       }
     }
 

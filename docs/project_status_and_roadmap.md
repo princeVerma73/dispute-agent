@@ -1,7 +1,7 @@
 # DisputeAgent — System Status, Architecture & Production Roadmap
 
-> **Last Updated:** 2026-12-12  
-> **Verified Baseline:** `106/106` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation scenarios passing (`data/conversations.json`)  
+> **Last Updated:** 2026-12-13  
+> **Verified Baseline:** `108/108` pytest tests passing | `24/24 (100%)` single-turn and multi-turn live LLM evaluation suite (`data/conversations.json`)  
 > **Benchmark Dataset Scale:** `40` riders · `3,314` trips (`222` metre-to-km anomalies, `10` duplicate `trip_id` rows) · `3,222` payout ledger lines
 
 ---
@@ -37,14 +37,14 @@ flowchart LR
 | Area | Implemented Components | Key Files | Status |
 | :--- | :--- | :--- | :--- |
 | **Deterministic Financial Core** | Base fare (`25 + max(0, km-2)*6 * surge`), symmetric `round_half_up`, metre-to-km normalization (`> 100`), canonical `RXXX` IDs, 7-day IST window, `>= 12` trips `₹150` incentive, duplicate `₹10` penalty detection | [calculator.py](../app/agent/calculator.py) | Verified |
-| **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`), recursion limit & fallback escalation | [core.py](../app/agent/core.py), [tools.py](../app/agent/tools.py), [prompts.py](../app/agent/prompts.py) | Verified |
-| **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA-1 PaySwift `Idempotency-Key`, Ops approve/reject chat sync | [settlement.py](../app/agent/settlement.py), [ops_actions.py](../app/agent/ops_actions.py) | Verified |
+| **Security & Agent Guardrails** | Request-scoped `RequestContext`, zero LLM-supplied `rider_id`/`amount`, pre-LLM rider validation, Ops-queue escalation guard in `escalate_to_ops`, strict English/Hinglish/Hindi script mirroring, verifiable ledger citations (`source_table`, `calculation`, `policy_ref`, `ledger_status`), LangGraph fallback chain (`Groq` $\rightarrow$ `Gemini`) + `_FailoverTracker` | [core.py](../app/agent/core.py), [tools.py](../app/agent/tools.py), [prompts.py](../app/agent/prompts.py) | Verified |
+| **Concurrency & Idempotency** | Message claim lock (`message_id`), PostgreSQL `pg_advisory_xact_lock`, unique `Settlement.key` reservation, `<= ₹200` & 1-autopay/day rule, SHA-1 PaySwift `Idempotency-Key`, Ops `payout_ref` & `admin_note` chat sync | [settlement.py](../app/agent/settlement.py), [ops_actions.py](../app/agent/ops_actions.py) | Verified |
 | **Standalone PaySwift Service** | Standalone HTTP server (`POST /v1/payouts`, `GET /v1/payouts`, `GET /health`) + `start_payswift_background()` single-container daemon fallback inside FastAPI `lifespan` | [payswift/main.py](../payswift/main.py), [payswift/Dockerfile](../payswift/Dockerfile), [services.py](../app/agent/services.py) | Verified |
-| **Database Models & Auto-Seed** | `Rider.email` & `ConversationMessage.thread_id` with non-destructive `ALTER TABLE` safeguards in `init_db()`, plus auto-seeded benchmark dataset (`40` riders, `3,314` trips with `222` metre anomalies & `10` duplicate `trip_id` rows, `3,222` payout lines) | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
-| **Multi-Thread SSE Streaming** | `POST /api/chat/stream` with anti-buffering headers (`Cache-Control: no-cache`, `X-Accel-Buffering: no`), live `TraceStep` stage events, progressive token streaming, and `?thread_id=` isolation | [main.py](../app/main.py) | Verified |
+| **Database Models & Bulk Auto-Seed** | `Rider.email`, `ConversationMessage.thread_id`, `OpsDispute.payout_ref`, `OpsDispute.admin_note` with non-destructive `ALTER TABLE` safeguards, plus batched `1,000`-row `bulk_insert_mappings` seeding and partial-seed recovery (`40` riders, `3,314` trips, `3,222` payout lines) | [models.py](../app/db/models.py), [seed.py](../app/db/seed.py), [riders.csv](../data/riders.csv), [trips.csv](../data/trips.csv), [payout_lines.csv](../data/payout_lines.csv) | Verified |
+| **Multi-Thread SSE & Demo Control** | `POST /api/chat/stream` with anti-buffering headers, live `TraceStep` stage events, progressive token streaming, `?thread_id=` isolation, turn `citations`, `GET /api/ops/metrics` KPIs, and `POST /api/demo/reset` | [main.py](../app/main.py) | Verified |
 | **Two-Tier Read Cache** | Optional `REDIS_URL` with automatic bounded `InMemoryTTLCache` (512 keys) fallback, `X-Cache: HIT/MISS`, write-through invalidation on chat/Ops/reset/seed, `/api/status` telemetry | [cache.py](../app/cache.py) | Verified |
-| **Enterprise Light-Mode UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` workspace: **Admin Case Manager** (3-column layout, Math Breakdown, Audit Trail, Clickable Data Sources) + **Rider Portal** (Rider login, `+ New Dispute Thread`, optimistic bubbles, live typing indicator, SSE streaming, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
-| **Automated Tests & Evals** | `106/106` pytest passing + `24/24` single-turn & multi-turn live HTTP evals passing (pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, Groq-to-Gemini `429` failover) | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [conversations.json](../data/conversations.json) | Verified |
+| **Dispute Resolution Agent UI** | `#F5F6F7` / `#FFFFFF` / `#0070F2` light-mode console: **Admin Case Manager** (Observability KPI Strip, 3-column worklist, searchable top-20 Data Sources modal with `total_count`/`matched_count`, `Reset Demo`, default Option A `try/finally` resolution) + **Rider Portal** (auto-switching preset chips, `+ New Dispute Thread`, dismissible Resolution Updates banner, receipt citations, XSS `escapeHtml`) | [ops-ui/index.html](../ops-ui/index.html) | Verified |
+| **Automated Tests & Evals** | `108/108` pytest passing + `24/24` single-turn & multi-turn live HTTP eval suite (pushback, IDOR spoofing defense, duplicate webhook retries, IST midnight boundaries, Groq-to-Gemini `429` failover) | [test_production_hardening.py](../tests/test_production_hardening.py), [evals/run.py](../evals/run.py), [conversations.json](../data/conversations.json) | Verified |
 
 ---
 
@@ -139,6 +139,8 @@ erDiagram
         float amount
         text reason
         string status
+        string payout_ref
+        text admin_note
     }
 ```
 
@@ -163,8 +165,8 @@ flowchart TD
 
 1. **Database Connectivity:** Use an IPv4-accessible PostgreSQL URI (for Supabase, select the **Session Pooler** URI) or run PostgreSQL via `docker compose up --build`.
 2. **Production Environment Variables:**
-   - `ALLOW_RESET=0` (disable `/reset` in production)
-   - `OPS_API_KEY=<strong-random-secret>` (enforce `X-Ops-Key` on `/ops/*`, `/api/ops/*`, and `/trace/*`)
+   - `ALLOW_RESET=0` (disable `/reset` in production; `POST /api/demo/reset` remains guarded by `X-Ops-Key`)
+   - `OPS_API_KEY=<strong-random-secret>` (enforce `X-Ops-Key` on `/ops/*`, `/api/ops/*`, `/api/demo/reset`, and `/trace/*`)
    - `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container deployment (or `http://payswift:8081` in Docker Compose)
    - `REDIS_URL=` (optional distributed cache; automatically falls back to bounded 512-key in-memory `TTLCache` when unset)
 3. **Health Verification:** Confirm `GET /api/status` reports `db: "ok"`, `payswift: "ok"`, `llm_configured: true`, and populated `counts`.

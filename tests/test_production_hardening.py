@@ -271,7 +271,8 @@ def test_ui_and_status_endpoints():
 
     ui_resp = client.get("/ui/")
     assert ui_resp.status_code == 200
-    assert "Dispute Resolution Desk" in ui_resp.text
+    assert "Dispute Resolution Agent" in ui_resp.text
+    assert "Autonomous Rider Payout &amp; Ops Escalation Console" in ui_resp.text
     assert "Rider Portal (Chat)" in ui_resp.text
     assert "Admin Case Manager" in ui_resp.text
     assert "+ New Dispute Thread" in ui_resp.text
@@ -422,3 +423,145 @@ def test_two_tier_read_cache_and_write_invalidation(monkeypatch, payswift_server
     })
     assert stream_resp.headers.get("Cache-Control") == "no-cache"
     assert stream_resp.headers.get("X-Accel-Buffering") == "no"
+
+
+def test_settle_owed_and_chat_return_verifiable_citations(monkeypatch, payswift_server):
+    from app.db.models import Trip, PayoutLine
+    from app.agent.tools import RequestContext, build_tools
+    from app.agent.prompts import build_system_prompt
+
+    prompt_txt = build_system_prompt("R003", "2026-09-22", "2026-09-16")
+    assert "reply strictly in clear, professional English" in prompt_txt
+    assert "Roman-script Hinglish (do NOT use Devanagari)" in prompt_txt
+    assert "Hindi (Devanagari script)" in prompt_txt
+    assert "`source_table`" in prompt_txt and "`policy_ref`" in prompt_txt
+
+    db = SessionLocal()
+    db.merge(Rider(rider_id="R003", name="Imran Khan", email="r003@rider.local", phone="+919800000003", city="Bengaluru"))
+    # Expected: (25 + (6 - 2) * 6) * 1.5 = 49 * 1.5 = 73.5 -> 74; Paid: 49; Owed: 25
+    db.merge(Trip(trip_id="T926334", rider_id="R003", date="2026-09-20", distance_km_raw=6.0, status="completed", surge_multiplier=1.5))
+    db.merge(PayoutLine(line_id="L926334", rider_id="R003", trip_id="T926334", amount=49.0, category="trip", date="2026-09-20"))
+    # Also seed 13 completed trips on 2026-09-21 (fully paid trips, unpaid daily incentive)
+    for i in range(13):
+        tid = f"T_INC_{i:02d}"
+        db.merge(Trip(trip_id=tid, rider_id="R003", date="2026-09-21", distance_km_raw=2.0, status="completed", surge_multiplier=1.0))
+        db.merge(PayoutLine(line_id=f"L_INC_{i:02d}", rider_id="R003", trip_id=tid, amount=25.0, category="trip", date="2026-09-21"))
+    db.commit()
+    db.close()
+
+    ctx = RequestContext("R003", "2026-09-22T10:00:00Z", message_id="cit-msg-1")
+    tools = build_tools(ctx)
+    audit_tool = next(t for t in tools if t.name == "audit_day")
+    settle_tool = next(t for t in tools if t.name == "settle_owed")
+
+    audit_out = audit_tool.invoke({"date_query": "2026-09-21"})
+    assert "source_table=trips:2026-09-21 (13/12 orders)" in audit_out
+    assert "13 orders >= 12 threshold -> ₹150.00" in audit_out
+    assert "Policy §3.1 Daily Incentive" in audit_out
+
+    settle_out = settle_tool.invoke({"trip_ids": "T926334"})
+    assert "source_table=trips:T926334" in settle_out
+    assert "Expected ₹74.00 - Paid ₹49.00 = ₹25.00" in settle_out
+    assert "Policy §2.1 Surge Underpayment" in settle_out
+    assert "UNSETTLED -> PAID via PaySwift" in settle_out
+
+    # Test /api/chat surfaces citations returned by settle_owed during the turn
+    def fake_agent_using_settle(rider_id, message, message_id="", received_at="", llm=None, thread_id=None):
+        req_ctx = RequestContext(rider_id, received_at, message_id=message_id)
+        req_tools = build_tools(req_ctx)
+        st_tool = next(t for t in req_tools if t.name == "settle_owed")
+        res = st_tool.invoke({"day": "2026-09-21"})
+        return f"21 Sep ke 13 completed orders par ₹150 incentive PaySwift se bhej diya hai. ({res.splitlines()[0]})"
+
+    monkeypatch.setattr("app.main.process_dispute_message", fake_agent_using_settle)
+    client = TestClient(app)
+    chat_resp = client.post("/api/chat", json={
+        "message_id": "cit-chat-21",
+        "rider_id": "R003",
+        "text": "kal ka incentive nahi mila",
+        "received_at": "2026-09-22T10:30:00Z",
+    })
+    assert chat_resp.status_code == 200
+    body = chat_resp.json()
+    assert len(body["citations"]) == 1
+    cit = body["citations"][0]
+    assert cit["source_table"] == "trips:2026-09-21 (13/12 orders)"
+    assert cit["calculation"] == "13 orders >= 12 threshold -> ₹150.00"
+    assert cit["policy_ref"] == "Policy §3.1 Daily Incentive"
+    assert cit["ledger_status"].startswith("UNSETTLED -> ")
+
+    hist = client.get("/api/riders/R003/history").json()
+    assert any(
+        p.get("citation") and p["citation"].get("source_table") == "trips:T926334"
+        for p in hist["payouts"]
+    )
+    ui_html = client.get("/ui/").text
+    assert "c.policy_ref" in ui_html and "c.calculation" in ui_html and "c.ledger_status" in ui_html
+    assert "reset-demo-btn" in ui_html and "/api/demo/reset" in ui_html
+
+
+def test_demo_reset_endpoint_clears_runtime_and_preserves_base_dataset(monkeypatch):
+    from app.db.models import Trip, PayoutLine, ConversationMessage, TraceStep
+
+    seed_database()
+    db = SessionLocal()
+    db.add(Settlement(
+        key="trip:T926334",
+        rider_id="R003",
+        kind="underpaid",
+        amount=25,
+        channel="autopay",
+        status="paid",
+        ref="PS-DEMO1",
+        paid_on="2026-09-22",
+        created_at="2026-09-22T10:00:00Z",
+    ))
+    db.add(OpsDispute(
+        dispute_id="op-demo1",
+        rider_id="R016",
+        trip_id=None,
+        type="approval",
+        amount=425.0,
+        reason="Over cap",
+        status="PENDING",
+        created_at="2026-09-22T10:00:00Z",
+    ))
+    db.add(ConversationMessage(
+        message_id="msg-demo-1",
+        thread_id="default",
+        rider_id="R003",
+        sender="rider",
+        text="check",
+        created_at="2026-09-22T10:00:00Z",
+        reply_text="ok",
+    ))
+    db.add(TraceStep(
+        rider_id="R003",
+        at="2026-09-22T10:00:00Z",
+        type="tool_call",
+        name="settle_owed",
+        input="{}",
+        output="PAID",
+    ))
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+    monkeypatch.setenv("OPS_API_KEY", "demo-ops-secret")
+    assert client.post("/api/demo/reset").status_code == 401
+
+    resp = client.post("/api/demo/reset", headers={"X-Ops-Key": "demo-ops-secret"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "reset"
+
+    db = SessionLocal()
+    try:
+        assert db.query(Settlement).count() == 0
+        assert db.query(OpsDispute).count() == 0
+        assert db.query(ConversationMessage).count() == 0
+        assert db.query(TraceStep).count() == 0
+        assert db.query(Rider).count() == 40
+        assert db.query(Trip).count() > 1000
+        assert db.query(PayoutLine).count() > 1000
+    finally:
+        db.close()

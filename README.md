@@ -2,6 +2,7 @@
 
 Autonomous, auditable payout dispute resolution platform for last-mile gig-economy delivery networks.
 
+> **Live Deployment (AWS EC2):** [Dispute Resolution Agent — Autonomous Rider Payout & Ops Escalation Console](http://3.110.154.101:8000/ui/)  
 > **System Architecture Diagram:** [View Interactive Architecture Diagram](#system-architecture) · [End-to-End Request Flow](#end-to-end-request-flow) · [Quick Demo Test Accounts](#quick-demo-test-accounts)
 
 Delivery riders frequently lose trust and daily earnings due to opaque surge calculations, missed multi-trip incentives, duplicate cancellation penalties, distance metric mismatches, and slow manual support queues. **DisputeAgent** solves this at scale by pairing conversational AI (Hinglish, Hindi, and English) with **deterministic financial auditing**, **PostgreSQL concurrency locks**, **idempotent payment execution**, and a **human-in-the-loop Operations Desk**.
@@ -160,16 +161,18 @@ Services started:
 - `payswift`: Standalone PaySwift sandbox (`8081`) with healthcheck
 - `web`: FastAPI API + Operations UI (`8000`)
 
-### 3. Single-Service Cloud Deployment (Render / Railway)
+### 3. Single-Service Cloud Deployment (AWS EC2 / Render / Railway)
 
+- **Live AWS EC2 Console:** [http://3.110.154.101:8000/ui/](http://3.110.154.101:8000/ui/) (served on port `8000`)
 - **Build Command:** `pip install -r requirements.txt`
-- **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT` (or `--port 8000` on EC2)
 - **Recommended Production Settings:**
   - Use an IPv4-reachable PostgreSQL connection string (e.g., Supabase Session Pooler URI) for `DATABASE_URL`.
-  - Set `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container auto-start (or point to a dedicated PaySwift/payout service).
+  - Set `PAYSWIFT_BASE_URL=http://127.0.0.1:8081` for single-container/single-instance auto-start (or point to a dedicated PaySwift/payout service).
   - Set `ALLOW_RESET=0` to disable runtime state resets.
   - Set `OPS_API_KEY` to protect `/ops/*`, `/api/ops/*` (including `PATCH /api/ops/policy`), `/api/demo/reset`, and `/trace/*` endpoints via the `X-Ops-Key` header.
   - Set `DEMO_AUTH_BYPASS=0` and a strong `JWT_SECRET` to enforce signed HS256 Bearer tokens on rider chat/history endpoints.
+  - For public production traffic, front port `8000` with a domain and TLS-terminating reverse proxy (e.g., Nginx/Caddy or AWS ALB).
 
 ---
 
